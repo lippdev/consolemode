@@ -46,7 +46,7 @@ fn next_target(current: Option<WelcomeTarget>, key: Pad, games: usize) -> Option
         (_, Pad::B) | (Some(Game(_)), Pad::Up) => None,
         (Some(Game(i)), Pad::Left) => Some(Game(i.saturating_sub(1))),
         (Some(Game(i)), Pad::Right) if i + 1 < games => Some(Game(i + 1)),
-        (Some(Game(i)), Pad::Down) => Some(if i * 2 < games { Session } else { Controller }),
+        (Some(Game(i)), Pad::Down) => Some(if i < 2 { Session } else { Controller }),
         (Some(Session), Pad::Right) => Some(Controller),
         (Some(Controller), Pad::Left) => Some(Session),
         (Some(Session), Pad::Up) => (games > 0).then_some(Game(0)),
@@ -396,5 +396,13 @@ mod tests {
         assert_eq!(next_target(Some(Session), Pad::Right, 0), Some(Controller));
         assert_eq!(next_target(Some(Controller), Pad::Up, 0), None);
         assert_eq!(next_target(Some(Session), Pad::B, 3), None);
+    }
+
+    #[test]
+    fn down_from_the_second_game_reaches_session_with_two_visible_games() {
+        assert_eq!(
+            next_target(Some(WelcomeTarget::Game(1)), Pad::Down, 2),
+            Some(WelcomeTarget::Session)
+        );
     }
 }
