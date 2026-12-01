@@ -16,6 +16,7 @@ use gpui::{
 use cm_core::config::{Config, Paths};
 
 use crate::{i18n::{n, shown, t, tn}, input::Pad, settings::{self, Category, Nav, Section, Value}, sound::{Sound, Sounds}};
+use crate::welcome::WelcomeTarget;
 
 /// What is on screen besides the tabs.
 #[derive(Clone, Copy, PartialEq)]
@@ -148,6 +149,8 @@ pub struct Console {
     pub(crate) hidden_games: Vec<Item>,
     pub steam_icon: Option<Arc<RenderImage>>,
     pub focus: usize,
+    pub(crate) welcome_target: Option<WelcomeTarget>,
+    pub(crate) welcome_scroll: gpui::ScrollHandle,
     pub tab: usize,
     pub controller: Option<String>,
     /// Batteries of the connected pads and the low-battery warnings already given (battery.rs).
@@ -267,6 +270,7 @@ impl Console {
         Self {
             custom_editor: None, picking_app: false, running: None, return_to_pc_pending: false, toast: None, window: None, app_in_front: true, hardware,
             config, paths, items, hidden_games: games, steam_icon, focus: 0, tab: 0, controller: None, batteries: Vec::new(), battery_alarms: HashMap::new(), guide_tour: None, tour_on_open: false, guide_from_tray: false, intro: None, intro_run: 0, wake: Default::default(), report_busy: false, tv_testing: false, helper_rows: Default::default(), shortcut_capture: None, pads: None, pending_whats_new: None, whats_new: None, clock: cm_platform::local_time(), now: unix_now(),
+            welcome_target: None, welcome_scroll: Default::default(),
             view: View::Home, session, system, nav: Nav::default(),
             game_opts, pinned, volume: 60, launch_task: None, guide_row: 0, guide_windows: Vec::new(), live_thumbs: Default::default(), session_vrr: None, session_fps: 0, session_hdr: None,
             prev_focus: 0, prev_tab: 0, tab_anim: 0, tab_dir: 1., menu_anim: 0, exiting: None, exit_anim: 0, exit_task: None,
@@ -290,8 +294,13 @@ impl Console {
         match p {
             Pad::LB | Pad::RB => return self.set_tab(if p == Pad::LB { (self.tab + 2) % 3 } else { (self.tab + 1) % 3 }, cx),
             _ if self.tab != 0 => return self.settings_press(p, cx),
+            _ if self.items[self.focus].is_welcome() && self.view == View::Home && self.welcome_press(p, cx) => return,
             Pad::A if self.items[self.focus].is_welcome() => return self.launch_welcome_pick(cx),
-            Pad::Y if self.items[self.focus].is_welcome() => return self.start_tour(cx),
+            Pad::Y if self.items[self.focus].is_welcome() => {
+                self.welcome_target = None;
+                self.welcome_scroll.scroll_to_item(0);
+                return self.start_tour(cx);
+            }
             Pad::X if self.items[self.focus].is_welcome() => return self.set_tab(1, cx),
             Pad::Menu | Pad::Y => return self.open_card_menu(cx),
             Pad::A => return self.start_launch(cx),
@@ -337,6 +346,8 @@ impl Console {
 
     fn set_focus(&mut self, next: usize, cx: &mut Context<Self>) {
         if next == self.focus || next >= self.items.len() { return; }
+        self.welcome_target = None;
+        self.welcome_scroll.scroll_to_item(0);
         self.backdrop_transition = if motion::reduced() {
             None
         } else {
@@ -377,7 +388,11 @@ impl Console {
     /// Mouse: a click focuses a card; the row only moves if that card is cut at an edge.
     fn click_card(&mut self, i: usize, cx: &mut Context<Self>) {
         if matches!(self.items[i], Item::Add) { self.click_card_focus(i, cx); return self.press(Pad::A, cx); }
-        if self.focus == i { return self.press(Pad::A, cx); }
+        if self.focus == i {
+            self.welcome_target = None;
+            self.welcome_scroll.scroll_to_item(0);
+            return self.press(Pad::A, cx);
+        }
         self.click_card_focus(i, cx);
     }
 
@@ -388,7 +403,7 @@ impl Console {
         self.open_card_menu(cx);
     }
 
-    fn click_card_focus(&mut self, i: usize, cx: &mut Context<Self>) {
+    pub(crate) fn click_card_focus(&mut self, i: usize, cx: &mut Context<Self>) {
         self.set_focus(i, cx);
         let (l, r) = (self.card_left(i, i) - 24., self.card_left(i, i) + TILE_F + RING + 24.);
         if l < self.scroll { self.set_scroll(l, cx); } else if r > self.scroll + self.row_view { self.set_scroll(r - self.row_view, cx); }
@@ -405,6 +420,8 @@ impl Console {
             return;
         }
         self.dropdown = None;
+        self.welcome_target = None;
+        self.welcome_scroll.scroll_to_item(0);
         // the new tab slides in from the side it sits on (LB/left tabs from the left)
         self.tab_dir = if tab > self.tab { 1. } else { -1. };
         self.prev_tab = self.tab;
@@ -733,35 +750,6 @@ impl Console {
         }
     }
 
-    fn welcome(&self, ui: &Ui, cx: &mut Context<Self>) -> Div {
-        let card = |id: &'static str, pad, icon, action, label: SharedString, cx: &mut Context<Self>| {
-            div().id(id).flex_1().min_w_0().flex().items_center().gap(ui.u(16.))
-                .px(ui.u(20.)).py(ui.u(22.)).rounded(ui.u(18.))
-                .bg(color::white(0.065)).border(ui.u(1.)).border_color(color::white(0.16))
-                .hover(|s| s.bg(color::white(0.13))).cursor_pointer()
-                .child(div().flex_none().size(ui.u(54.)).rounded(ui.u(14.)).bg(hex(0x72e5b5, 0.14))
-                    .flex().items_center().justify_center().child(ui.icon(icon, 27., hex(0xa2f5cd, 1.))))
-                .child(div().flex_1().min_w_0().flex().flex_col().gap(ui.u(4.))
-                    .child(div().text_size(ui.u(18.)).text_color(color::mute()).child(action))
-                    .child(div().text_size(ui.u(26.)).font_weight(FontWeight::SEMIBOLD).truncate().child(label)))
-                .child(ui.icon(glyph::CHEVRON_RIGHT, 24., color::mute()))
-                .on_click(cx.listener(move |this, _, _, cx| this.press(pad, cx)))
-        };
-        let mut cards = div().flex().w_full().gap(ui.u(16.));
-        if let Some((_, launcher, count)) = self.welcome_pick() {
-            cards = cards.child(card("welcome-play", Pad::A, glyph::PLAY_ARROW,
-                if count == 0 { t("Jogar") } else { t("Mais usado") }, launcher.shown_name(), cx));
-        }
-        cards = cards
-            .child(card("welcome-tour", Pad::Y, glyph::INFO, t("Primeiros passos"), t("Tour do aplicativo").into(), cx))
-            .child(card("welcome-session", Pad::X, glyph::TUNE, t("Configurar sessão"), self.setup_text(0, 0).into(), cx));
-        div().absolute().left(ui.u(ROW_X)).right(ui.u(96.)).top(ui.u(448.))
-            .max_w(ui.u(1480.)).flex().flex_col().items_start().gap(ui.u(24.))
-            .child(div().text_size(ui.u(56.)).line_height(ui.u(66.)).font_family(cm_ui::LAUNCHER_TITLE_FONT)
-                .font_weight(FontWeight::BOLD).child(t("Seu PC, pronto para jogar.")))
-            .child(cards)
-    }
-
     fn hero(&self, ui: &Ui, cx: &mut Context<Self>) -> Div {
         let logo_box = div().h(ui.u(170.)).flex().items_end().mb(ui.u(30.));
         let word = |text: &str| div().whitespace_nowrap().text_size(ui.u(86.)).font_family(cm_ui::LAUNCHER_TITLE_FONT).font_weight(FontWeight::BOLD).line_height(ui.u(92.)).child(ui.lifted(text.to_string()));
@@ -958,10 +946,19 @@ impl Console {
             (mk(l), mk(r))
         } else if self.tab == 0 {
             if matches!(self.items[self.focus], Item::Welcome) {
-                (vec![], mk(vec![
+                let left = if self.welcome_target.is_some() {
+                    mk(vec![(Pad::B, Glyph::Text("B"), t("Voltar"))])
+                } else {
+                    mk(vec![(Pad::Down, Glyph::Text("↓"), t("Explorar Boas-vindas"))])
+                };
+                let primary = match self.welcome_target {
+                    Some(WelcomeTarget::Session | WelcomeTarget::Controller) => t("Abrir"),
+                    _ => t("Jogar"),
+                };
+                (left, mk(vec![
                     (Pad::Y, Glyph::Text("Y"), t("Tour do aplicativo")),
                     (Pad::X, Glyph::Text("X"), t("Configurar sessão")),
-                    (Pad::A, Glyph::Text("A"), t("Jogar")),
+                    (Pad::A, Glyph::Text("A"), primary),
                 ]))
             } else if self.has_card_menu(self.focus) {
                 (vec![(Pad::Menu, ui.hint(Glyph::Icon(glyph::MENU), t("Menu"), None))],

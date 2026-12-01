@@ -32,6 +32,7 @@ mod tv;
 mod shell;
 mod updates;
 mod wake;
+mod welcome;
 mod video;
 mod whats_new;
 
