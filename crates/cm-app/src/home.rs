@@ -538,7 +538,11 @@ impl Render for Console {
         let stage = self.stage(window, cx);
         let mut stage = stage.children(self.intro_view(&ui, cx));
         if !window.is_fullscreen() { stage = stage.child(Self::window_bar(window)); }
-        stage.with_animation("window-in", motion::out(motion::WINDOW_IN), |el, t| el.opacity(t))
+        if self.config.intro_animation && !motion::reduced() {
+            stage.with_animation("window-in", motion::out(motion::WINDOW_IN), |el, t| el.opacity(t)).into_any_element()
+        } else {
+            stage.into_any_element()
+        }
     }
 }
 

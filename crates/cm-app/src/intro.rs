@@ -40,10 +40,11 @@ const LEAVE_MS: u64 = 380;
 fn frozen_at() -> Option<f32> { std::env::var("CM2_INTRO_AT").ok()?.trim().parse().ok() }
 
 impl Console {
-    /// The app opened. Keep the selected opening available as a settings preview, but never put
-    /// a blocking animation or sound in front of the interactive main window.
-    pub(crate) fn begin_intro(&mut self, window_shown: bool, cx: &mut Context<Self>) {
-        let _ = (window_shown, cx);
+    /// The app opened: play its configured sound when the opening is enabled and the window is
+    /// visible. The main-window fade is independent and never blocks the interactive window.
+    pub(crate) fn begin_intro(&mut self, window_shown: bool) {
+        if !rules::should_show(self.config.intro_animation, window_shown) { return; }
+        if rules::should_play_sound(true, self.config.intro_sound) { self.sounds.play(Sound::Boot); }
     }
 
     /// Sistema → Aparência → "Ver a abertura": plays the style picked there now, as if the app had just opened.
