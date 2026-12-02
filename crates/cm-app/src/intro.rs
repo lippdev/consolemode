@@ -40,13 +40,10 @@ const LEAVE_MS: u64 = 380;
 fn frozen_at() -> Option<f32> { std::env::var("CM2_INTRO_AT").ok()?.trim().parse().ok() }
 
 impl Console {
-    /// The app opened: show the opening if it is on (and the window is for using), with its sound.
+    /// The app opened. Keep the selected opening available as a settings preview, but never put
+    /// a blocking animation or sound in front of the interactive main window.
     pub(crate) fn begin_intro(&mut self, window_shown: bool, cx: &mut Context<Self>) {
-        if !rules::should_show(self.config.intro_animation, window_shown) { return; }
-        let roll = (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0) % 10_000) as f64 / 10_000.;
-        let forced = std::env::var("CM2_INTRO_STYLE").ok();
-        let style = match forced { Some(s) => rules::normalize(Some(&s)), None => rules::pick_for_opening(self.config.intro_style.as_deref(), roll) };
-        self.start_intro(style, self.config.intro_sound && frozen_at().is_none(), cx);
+        let _ = (window_shown, cx);
     }
 
     /// Sistema → Aparência → "Ver a abertura": plays the style picked there now, as if the app had just opened.
