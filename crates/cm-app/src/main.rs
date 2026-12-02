@@ -155,8 +155,8 @@ fn main() {
         console.update(cx, |c, cx| c.check_updates_quietly(cx));
         // the first start after an update: its news wait for the app to be in front
         console.update(cx, |c, _| c.prepare_whats_new());
-        // the opening, over the first screen (only when the window opens to be used)
-        console.update(cx, |c, cx| c.begin_intro(!shell_hidden, cx));
+        // the configured opening sound (only when enabled and the window opens to be used)
+        console.update(cx, |c, _| c.begin_intro(!shell_hidden));
         // first run of 2.0: the tour (only with the window shown)
         console.update(cx, |c, cx| if !c.config.tour_done && !std::env::args().any(|a| a == "--tray") { c.start_tour(cx) });
         let mut rx = rx;

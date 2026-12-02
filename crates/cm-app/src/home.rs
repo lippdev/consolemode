@@ -536,8 +536,13 @@ impl Render for Console {
         cm_ui::set_device_scale(window.scale_factor());
         // the opening is over everything, whatever is under it
         let stage = self.stage(window, cx);
-        stage.children(self.intro_view(&ui, cx))
-            .when(!window.is_fullscreen(), |stage| stage.child(Self::window_bar(window)))
+        let mut stage = stage.children(self.intro_view(&ui, cx));
+        if !window.is_fullscreen() { stage = stage.child(Self::window_bar(window)); }
+        if self.config.intro_animation && !motion::reduced() {
+            stage.with_animation("window-in", motion::out(motion::WINDOW_IN), |el, t| el.opacity(t)).into_any_element()
+        } else {
+            stage.into_any_element()
+        }
     }
 }
 

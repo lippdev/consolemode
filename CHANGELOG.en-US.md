@@ -4,6 +4,8 @@ English (US) release notes, mirroring CHANGELOG.md (Brazilian Portuguese). Befor
 
 ## [Unreleased]
 
+- The 2.0 main window now opens with a single quick 140 ms fade, without delaying interaction. (#234)
+
 - The 2.0 alpha plays the Console Mode startup sound with every opening animation.
 
 - The 2.0 welcome screen shows recent Steam games when enabled, a display and audio summary, and a shortcut to test your controller. The launcher row is unchanged.

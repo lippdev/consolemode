@@ -256,6 +256,8 @@ pub mod motion {
     pub const FOCUS: u64 = 240;
     pub const BACKDROP: u64 = 480;
     pub const LAUNCH: u64 = 300;
+    /// The app's one-time main-window entrance.
+    pub const WINDOW_IN: u64 = 140;
 
     static REDUCED: AtomicBool = AtomicBool::new(false);
     pub fn set_reduced(on: bool) { REDUCED.store(on, Ordering::Relaxed) }
