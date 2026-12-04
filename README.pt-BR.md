@@ -4,6 +4,8 @@ Transforme seu PC Windows em um **console de jogos** com um clique: foque na TV,
 
 [English](README.md) · Português (Brasil) · [Español](README.es-ES.md) · [Deutsch](README.de-DE.md) · [Français](README.fr-FR.md) · [Русский](README.ru-RU.md)
 
+[Site oficial](https://filipemoreira.dev/console-mode?lang=pt)
+
 ![Windows](https://img.shields.io/badge/Windows-10%2F11-blue)
 ![Version](https://img.shields.io/github/v/release/lippdev/consolemode?label=vers%C3%A3o&color=brightgreen)
 ![Licença](https://img.shields.io/github/license/lippdev/consolemode)
