@@ -4,11 +4,23 @@ Transformez votre PC Windows en **console de jeu** en un clic : la TV passe au p
 
 [English](README.md) · [Português (Brasil)](README.pt-BR.md) · [Español](README.es-ES.md) · [Deutsch](README.de-DE.md) · Français · [Русский](README.ru-RU.md)
 
+[Site officiel](https://filipemoreira.dev/console-mode)
+
 ![Windows](https://img.shields.io/badge/Windows-10%2F11-blue)
 ![Version](https://img.shields.io/github/v/release/lippdev/consolemode?label=version&color=brightgreen)
 ![License](https://img.shields.io/github/license/lippdev/consolemode)
 
 https://github.com/user-attachments/assets/9f244c06-76e5-4ccb-ab66-e637eae900ec
+
+## Console Mode 2.0 est en cours de développement
+
+Console Mode passe de C# à Rust avec GPUI. Cette transition pose les bases pour étudier la prise en charge de Linux, notamment de distributions comme CachyOS, et éventuellement de macOS à l’avenir.
+
+- **Environ 70 % de RAM en moins au repos.** Lors de mesures récentes, la version de développement 2.0 utilisait environ 80 Mo avec l’application ouverte et 60 Mo au repos. La version en C# utilisait environ 200 Mo au repos.
+- **Un menu de session amélioré en jeu.** Nous facilitons les réglages de l’affichage et du son ainsi que le passage d’une fenêtre à l’autre sans quitter la session.
+- **Des jeux sur l’écran d’accueil.** Nous travaillons sur une option pour retrouver les jeux Steam sur l’écran d’accueil et prévoyons d’y donner aussi accès à la bibliothèque Playnite.
+
+Notre objectif est de publier une alpha ouverte pour Windows d’ici la fin de 2026, afin que vous puissiez l’essayer et partager vos retours. En attendant, la [1.7.1](https://github.com/lippdev/consolemode/releases/tag/v1.7.1) est la version stable à télécharger. [En savoir plus sur le site officiel](https://filipemoreira.dev/console-mode).
 
 ## Téléchargement
 

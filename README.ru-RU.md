@@ -4,11 +4,23 @@
 
 [English](README.md) · [Português (Brasil)](README.pt-BR.md) · [Español](README.es-ES.md) · [Deutsch](README.de-DE.md) · [Français](README.fr-FR.md) · Русский
 
+[Официальный сайт](https://filipemoreira.dev/console-mode)
+
 ![Windows](https://img.shields.io/badge/Windows-10%2F11-blue)
 ![Version](https://img.shields.io/github/v/release/lippdev/consolemode?label=%D0%B2%D0%B5%D1%80%D1%81%D0%B8%D1%8F&color=brightgreen)
 ![License](https://img.shields.io/github/license/lippdev/consolemode)
 
 https://github.com/user-attachments/assets/9f244c06-76e5-4ccb-ab66-e637eae900ec
+
+## Console Mode 2.0 в разработке
+
+Console Mode переходит с C# на Rust с GPUI. Это позволит изучить возможность поддержки Linux, в том числе таких дистрибутивов, как CachyOS, а в будущем, возможно, и macOS.
+
+- **Примерно на 70 % меньше оперативной памяти в простое.** По недавним замерам сборка 2.0 занимала около 80 МБ при открытом приложении и 60 МБ в простое. Версия на C# занимала около 200 МБ в простое.
+- **Улучшенное меню сессии в игре.** Мы упрощаем настройку экрана и звука, а также переключение между окнами без выхода из сессии.
+- **Игры на главном экране.** Мы работаем над возможностью включить отображение игр Steam на главном экране и планируем добавить туда доступ к библиотеке Playnite.
+
+Цель — выпустить открытую альфа-версию для Windows до конца 2026 года, чтобы вы могли её попробовать и поделиться отзывами. Пока для скачивания доступна стабильная версия [1.7.1](https://github.com/lippdev/consolemode/releases/tag/v1.7.1). [Подробнее на официальном сайте](https://filipemoreira.dev/console-mode).
 
 ## Скачать
 
