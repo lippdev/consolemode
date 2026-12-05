@@ -12,6 +12,16 @@ Convierte tu PC con Windows en una **consola** con un clic: enfoca la TV, apaga 
 
 https://github.com/user-attachments/assets/9f244c06-76e5-4ccb-ab66-e637eae900ec
 
+## Console Mode 2.0 está en desarrollo
+
+Console Mode está migrando de C# a Rust con GPUI. Este cambio sienta las bases para explorar la compatibilidad con Linux, incluidas distribuciones como CachyOS, y quizá con macOS más adelante.
+
+- **Alrededor de un 70 % menos de RAM en reposo.** En mediciones recientes, la compilación 2.0 usó unos 80 MB con la aplicación abierta y 60 MB en reposo. La versión en C# usó unos 200 MB en reposo.
+- **Un menú de sesión más práctico durante el juego.** Estamos facilitando los ajustes de pantalla y audio y el cambio entre ventanas sin salir de la sesión.
+- **Juegos en la pantalla de inicio.** Estamos trabajando en una opción para encontrar juegos de Steam en la pantalla de inicio y planeamos incluir allí la biblioteca de Playnite.
+
+El objetivo es publicar una alfa abierta para Windows antes de que termine 2026, para que puedas probarla y compartir tus comentarios. Por ahora, la [1.7.1](https://github.com/lippdev/consolemode/releases/tag/v1.7.1) es la versión estable disponible para descargar. [Más información en el sitio web oficial](https://filipemoreira.dev/console-mode).
+
 ## Descarga
 
 Descarga la última versión estable desde **[la página de releases](https://github.com/lippdev/consolemode/releases/latest)**:

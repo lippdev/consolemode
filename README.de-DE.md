@@ -12,6 +12,16 @@ Mach deinen Windows-PC mit einem Klick zur **Spielkonsole**: Der Fernseher wird 
 
 https://github.com/user-attachments/assets/9f244c06-76e5-4ccb-ab66-e637eae900ec
 
+## Console Mode 2.0 ist in Entwicklung
+
+Console Mode wechselt von C# zu Rust mit GPUI. Damit schaffen wir die Grundlage, um Unterstützung für Linux-Distributionen wie CachyOS und möglicherweise später auch für macOS zu prüfen.
+
+- **Rund 70 % weniger RAM im Leerlauf.** Bei aktuellen Messungen belegte der 2.0-Build bei geöffneter App rund 80 MB und im Leerlauf 60 MB. Die C#-Version belegte im Leerlauf rund 200 MB.
+- **Ein verbessertes Sitzungsmenü fürs Spielen.** Wir erleichtern es dir, Bildschirm und Ton anzupassen oder zwischen Fenstern zu wechseln, ohne die Sitzung zu verlassen.
+- **Spiele auf der Startseite.** Wir arbeiten an einer optionalen Anzeige von Steam-Spielen auf der Startseite und planen, dort auch die Playnite-Bibliothek zugänglich zu machen.
+
+Unser Ziel ist eine offene Alpha für Windows noch im Jahr 2026, damit du sie ausprobieren und Feedback geben kannst. Bis dahin steht [1.7.1](https://github.com/lippdev/consolemode/releases/tag/v1.7.1) als stabile Version zum Download bereit. [Mehr auf der offiziellen Website](https://filipemoreira.dev/console-mode).
+
 ## Download
 
 Hol dir die neueste stabile Version unter **[Releases](https://github.com/lippdev/consolemode/releases/latest)**:

@@ -12,6 +12,16 @@ English · [Português (Brasil)](README.pt-BR.md) · [Español](README.es-ES.md)
 
 https://github.com/user-attachments/assets/9f244c06-76e5-4ccb-ab66-e637eae900ec
 
+## Console Mode 2.0 is in development
+
+Console Mode is moving from C# to Rust with GPUI. That gives us a foundation to explore Linux support, including distributions like CachyOS, and potentially macOS in the future.
+
+- **About 70% less RAM at idle.** In recent measurements, the 2.0 build used about 80 MB with the app open and 60 MB at idle. The C# version used about 200 MB at idle.
+- **A refined in-game session menu.** We're making it easier to adjust display and audio settings or switch windows without leaving the session.
+- **Games on Home.** We're working on an optional way to find Steam games on Home and plan to bring Playnite library browsing there too.
+
+Our goal is to release an open Windows alpha later in 2026 so you can try it and share feedback. For now, [1.7.1](https://github.com/lippdev/consolemode/releases/tag/v1.7.1) is the stable download. [Learn more on the official website](https://filipemoreira.dev/console-mode).
+
 ## Download
 
 Get **[1.7.1](https://github.com/lippdev/consolemode/releases/tag/v1.7.1)**, the latest stable version:
