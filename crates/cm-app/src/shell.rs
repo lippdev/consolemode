@@ -36,7 +36,7 @@ pub fn starts_hidden(args: &[String], config: &cm_core::config::Config) -> bool 
         && control::initial_command(args) == Command::Show
 }
 fn enter_fse_on_open(command: Option<Command>, enabled: bool, xbox_running: bool) -> bool {
-    command == Some(Command::Show) && enabled && !xbox_running
+    crate::gaming_home::ENABLED && command == Some(Command::Show) && enabled && !xbox_running
 }
 pub fn attach(
     console: Entity<Console>,
@@ -193,6 +193,11 @@ pub fn attach(
                 pending.push((Some(c), None));
             }
             for (command, response) in pending {
+                // Legacy Windows Home shortcuts can still bring the ordinary window forward.
+                let command = match command {
+                    Some(Command::GamingHome) if !crate::gaming_home::ENABLED => Some(Command::Show),
+                    other => other,
+                };
                 // A normal opening honors the saved preference, including a second process
                 // forwarded to the existing instance. Tray startup and explicit commands do not.
                 let enter_fse = console.read_with(cx, |c, _| {
@@ -273,7 +278,7 @@ mod tests {
     use super::*;
     #[test]
     fn preference_applies_only_to_normal_open_and_not_xbox_session() {
-        assert!(enter_fse_on_open(Some(Command::Show), true, false));
+        assert_eq!(enter_fse_on_open(Some(Command::Show), true, false), crate::gaming_home::ENABLED);
         assert!(!enter_fse_on_open(Some(Command::Show), false, false));
         assert!(!enter_fse_on_open(Some(Command::Show), true, true));
         assert!(!enter_fse_on_open(Some(Command::Start), true, false));

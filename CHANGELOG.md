@@ -4,6 +4,8 @@ Notas em português do Brasil; a versão em inglês (Estados Unidos) fica em `CH
 
 ## [Unreleased]
 
+- A alpha 2.0.0-alpha.1 abre os iniciadores pelo desktop. A integração experimental com a Home do Windows foi adiada. Instalações anteriores podem restaurar a Home em Sistema → Inicialização.
+
 - A alpha 2.0 usa o som de abertura do Console Mode em todos os estilos visuais.
 
 - A tela de boas-vindas da 2.0 mostra os jogos recentes da Steam quando habilitados, um resumo de tela e áudio e um atalho para testar o controle. A fileira de iniciadores não muda.

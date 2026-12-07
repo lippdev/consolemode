@@ -9,7 +9,7 @@ use crate::{home::{Console, View}, i18n::{t, tf}, input::Pad, sound::Sound};
 
 /// (tab shown, title, text)
 pub(crate) const STEPS: [(usize, &str, &str); 7] = [
-    (0, "Bem-vindo ao Console Mode 2", "Ele transforma o PC num console: põe o jogo na TV (ou na tela que você escolher), apaga as outras telas e abre o Steam Big Picture, o Playnite, o modo Xbox ou um app seu. Ao voltar, a mesa fica como estava. Use o controle, o mouse ou o teclado."),
+    (0, "Bem-vindo ao Console Mode 2", "Ele transforma o PC num console: põe o jogo na TV (ou na tela que você escolher), apaga as outras telas e abre o Steam Big Picture, o Playnite ou um app seu. Ao voltar, a mesa fica como estava. Use o controle, o mouse ou o teclado."),
     (0, "Três abas", "Início, Sessão e Sistema. Troque de aba com LB e RB no controle, Q e E no teclado, ou clicando no nome dela."),
     (0, "O que vai abrir", "Cada card é um iniciador. A joga; Y (ou o botão direito do mouse) abre as opções do card, como ajustes só para um jogo ou mover na fileira."),
     (1, "Sua sessão", "Na aba Sessão você escolhe a tela de jogo, quais telas apagam, resolução, HDR, áudio e FPS. Tudo volta ao que era quando a sessão acaba."),

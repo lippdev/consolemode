@@ -96,3 +96,21 @@ Windows 11 26H2, build 26300.9818, com Modo de Desenvolvedor já habilitado. A p
 
 ## 8. Inicialização
 - [ ] Iniciar com o Windows (Sistema → Inicialização): sobe na bandeja ao reiniciar o PC
+
+## Rodada Windows de 07/12/2026 — candidata 215f951
+
+- [x] Build release e instalador x64 locais. Suíte Rust em release com 326 testes aprovados e um ignorado. O teste de interface usou o executável preparado para distribuição e perfil temporário.
+- [x] Tour de sete etapas, Sessão, Sistema e opções do iniciador. Com jogos desabilitados, a Home explicou onde habilitá-los. Habilitados no perfil, mostrou ARC Raiders, CONTROL Resonant e Cyberpunk 2077, os três primeiros no histórico local.
+- [x] Menu sobre sessão ativa com painéis de tela, volume, FPS e Apps. Segurar Options num DualShock 4 virtual abriu o menu. O direcional navegou até Volume na sessão da Steam.
+- [x] Steam Big Picture e Playnite Fullscreen reais abriram. As duas janelas foram detectadas em tela cheia. Na Steam também foi exercitado Jogar sem FSE com o desktop real e a Home Xbox selecionada.
+- [x] Com 25G64 principal e HP V225hz em retrato, deixar a confirmação expirar desativou temporariamente o HP e recuperou a enumeração original das telas, modos e saída padrão. A TV LG estava inativa.
+- [x] Forçar o encerramento da alpha com sessão de app próprio ativa e desktop simulado. Na abertura seguinte o motor recuperou a sessão e removeu o diário.
+- [ ] FSE com registro de outra cópia. Nesta máquina havia uma Home registrada por uma pasta antiga e o Xbox selecionado. Em Steam → opções → Configurar Home, a página habilitou Selecionar o Console Mode como Home. O clique produziu erro genérico e registrou CM2_FSE_REGISTER_THIS_COPY. Esperado: identificar a instalação divergente e oferecer registrar a cópia atual. Jogar sem FSE funcionou. Falta repetir a entrada e a saída da FSE no instalador candidato após resolver esse cenário.
+- [ ] Controle Xbox nesta rodada. O barramento virtual recusou conectar o dispositivo Xbox. O teste de navegação executado foi com DS4 virtual. Restam controle físico, jogo completo, TV com HDMI/HDR e atualização entre instalações.
+
+## Alpha 1 sem FSE — 07/12/2026
+
+- [x] Suíte Windows de release: 327 testes Rust aprovados, um utilitário ignorado. Suíte de compatibilidade .NET: 677 aprovados.
+- [x] Com preferências antigas de entrada automática e de FSE por iniciador, percorrer tour, Início com e sem jogos Steam, Sessão, Sistema e opções do iniciador. Abrir uma sessão de app próprio, navegar pelos painéis de tela, volume, FPS e apps e encerrar pelo menu. Desktop simulado, processo real e diário removido ao terminar.
+- [x] Invocar a ativação antiga da Home: a janela normal abre sem iniciar sessão. Tentativas de selecionar ou registrar a Home pela CLI retornam erro e preservam a Home escolhida no Windows.
+- [ ] No hardware de teste, repetir uma partida completa na LG por HDMI/HDR e o ciclo com um controle Xbox físico.

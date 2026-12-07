@@ -162,7 +162,7 @@ mod tests {
         assert_eq!((c2.theme.as_str(), c2.controller_layout.as_str(), c2.show_steam_games, c2.check_updates), ("jade", "playstation", true, false));
 
         assert!(c2.start_with_windows && c2.start_in_tray && c2.protocol_registered);
-        assert!(c2.gaming_home_on_open);
+        assert_eq!(c2.gaming_home_on_open, crate::gaming_home::ENABLED);
 
         let mut ses = settings::session();
         load(&mut ses, &c);

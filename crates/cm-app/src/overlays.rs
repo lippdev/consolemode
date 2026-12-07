@@ -335,11 +335,11 @@ impl Console {
     }
 
     fn wants_fse(&self) -> bool {
-        self.fse_launcher_key().is_some_and(|key| self.config.fse_launchers.contains(&key))
+        crate::gaming_home::ENABLED && self.fse_launcher_key().is_some_and(|key| self.config.fse_launchers.contains(&key))
     }
 
     fn fse_menu_index(&self) -> Option<usize> {
-        matches!(&self.items[self.focus], Item::Launcher(l) if l.kind != cm_core::session::Launcher::Xbox)
+        (crate::gaming_home::ENABLED && matches!(&self.items[self.focus], Item::Launcher(l) if l.kind != cm_core::session::Launcher::Xbox))
             .then(|| self.base_card_menu_len())
     }
 
@@ -556,7 +556,7 @@ impl Console {
                 return self.dismiss_overlay(false, cx);
             }
             // Encerrar sessão: the engine puts the desk back and sends Ended
-            let leaving_home = crate::stage::is_gaming_home() || crate::gaming_home::active() == Some(true);
+            let leaving_home = crate::gaming_home::ENABLED && (crate::stage::is_gaming_home() || crate::gaming_home::active() == Some(true));
             self.return_to_pc(cx);
             return self.dismiss_overlay(leaving_home, cx);
         }

@@ -46,6 +46,9 @@ use home::{Brand, Console, Item, Launcher};
 fn main() {
     let t0 = std::time::Instant::now();
     let args: Vec<String> = std::env::args().collect();
+    if !gaming_home::ENABLED && matches!(args.get(1).map(String::as_str), Some("--fse-select" | "--fse-register")) {
+        std::process::exit(1);
+    }
     if let Some(code) = args.get(1).and_then(|arg| cm_platform::fse_win::cli_exit_code(arg)) {
         std::process::exit(code);
     }
@@ -214,7 +217,7 @@ fn load_items(playnite_path: &str) -> (Vec<Item>, Option<Arc<gpui::RenderImage>>
         let playnite_icon = cm_platform::exe_icon(&playnite, 256).map(Arc::new);
         items.push(Item::Launcher(Launcher { kind: cm_core::session::Launcher::Playnite, name: "Playnite".into(), custom_id: None, note: i18n::n("tela cheia"), sub: i18n::n("Abre o Playnite em tela cheia. Ao fechar, suas telas voltam sozinhas."), icon: playnite_icon.clone(), brand: Brand::PLAYNITE, mark: playnite_icon }));
     }
-    if let Some(logo) = cm_platform::xbox_logo() {
+    if let Some(logo) = gaming_home::ENABLED.then(cm_platform::xbox_logo).flatten() {
         items.push(Item::Launcher(Launcher { kind: cm_core::session::Launcher::Xbox, name: i18n::n("Modo Xbox").into(), custom_id: None, note: i18n::n("experimental"), sub: i18n::n("A experiência de tela cheia do Xbox no Windows."), icon: Some(Arc::new(logo)), brand: Brand::XBOX, mark: cm_platform::xbox_logo_mono().map(Arc::new) }));
     }
     items.push(Item::Add);

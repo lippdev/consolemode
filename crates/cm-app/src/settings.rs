@@ -168,8 +168,7 @@ pub fn system() -> Vec<Category> {
                 r("Começar na bandeja", "Pronto para o atalho do controle.", Value::Toggle(false)),
                 r("Registrar links consolemode2alpha", "Permite abrir e controlar esta alpha por links.", Value::Toggle(false)),
             ]},
-            gaming_home_settings::section(),
-        ]},
+        ].into_iter().chain(crate::gaming_home::ENABLED.then(gaming_home_settings::section)).collect() },
         Category { icon: glyph::SYSTEM_UPDATE, title: "Atualizações", desc: "Versão instalada e canal alpha da 2.0.", sections: vec![
             Section { title: "Software", rows: vec![
                 r("Versão", "", Value::Link(Some(env!("CARGO_PKG_VERSION")))),
@@ -584,7 +583,9 @@ impl Console {
     fn open_category(&mut self, i: usize, cx: &mut Context<Self>) {
         // the controller wake row reads the adapters the first time Controles opens
         if self.system[i].sections.iter().flat_map(|s| s.rows.iter()).any(|r| r.title == crate::wake::WAKE_ROW) { self.check_wake(cx); }
-        if self.system[i].sections.iter().any(|s| s.title == gaming_home_settings::SECTION) {
+        if !crate::gaming_home::ENABLED && self.system[i].icon == glyph::POWER {
+            self.refresh_legacy_home(cx);
+        } else if self.system[i].sections.iter().any(|s| s.title == gaming_home_settings::SECTION) {
             self.change_gaming_home(gaming_home_settings::Action::Refresh, cx);
         }
         self.nav.list_scroll = gpui::ScrollHandle::new();

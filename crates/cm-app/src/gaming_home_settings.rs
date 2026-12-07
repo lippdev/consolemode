@@ -192,18 +192,52 @@ impl Action {
     }
 }
 
+fn legacy_home_action(status: Option<&Status>) -> Option<Row> {
+    if let Some(s) = status {
+        if s.can_restore_home {
+            return Some(r(RESTORE, n("Devolve ao Windows a seleção de Home que estava salva antes."), Value::Link(None)));
+        } else if s.selected {
+            return Some(r(MANAGE, n("Escolha outra Home nos Ajustes do modo Xbox."), Value::Link(None)));
+        } else if s.registered && !s.running_as_home {
+            return Some(r(UNREGISTER, "", Value::Link(None)));
+        }
+    }
+    None
+}
+
 impl Console {
+    pub(super) fn refresh_legacy_home(&mut self, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            let status = cx.background_executor().spawn(async { fse_win::status() }).await;
+            let _ = this.update(cx, |console, cx| {
+                console.update_legacy_home(status.as_ref().ok());
+                cx.notify();
+            });
+        }).detach();
+    }
+
+    fn update_legacy_home(&mut self, status: Option<&Status>) {
+        let options = self.gaming_home_rows();
+        options.retain(|r| !matches!(r.title, RESTORE | UNREGISTER | MANAGE));
+        options.extend(legacy_home_action(status));
+        let last = options.len().saturating_sub(1);
+        if self.nav.category.is_some_and(|i| self.system[i].icon == cm_ui::glyph::POWER) {
+            self.nav.row = self.nav.row.min(last);
+        }
+    }
+
     fn gaming_home_rows(&mut self) -> &mut Vec<Row> {
         &mut self
             .system
             .iter_mut()
             .flat_map(|category| &mut category.sections)
-            .find(|section| section.title == SECTION)
+            .find(|section| section.title == if gaming_home::ENABLED { SECTION } else { "Inicialização" })
             .expect("gaming home section")
             .rows
     }
 
     pub(super) fn change_gaming_home(&mut self, action: Action, cx: &mut Context<Self>) {
+        if !gaming_home::ENABLED && !matches!(action, Action::Restore | Action::Unregister | Action::Manage) { return; }
         if !action.is_available(self.gaming_home_rows()) {
             return;
         }
@@ -213,7 +247,11 @@ impl Console {
             }
             return;
         }
-        action.mark_pending(self.gaming_home_rows());
+        if gaming_home::ENABLED {
+            action.mark_pending(self.gaming_home_rows());
+        } else if let Some(row) = self.gaming_home_rows().iter_mut().find(|r| Action::for_row(r.title) == Some(action)) {
+            row.value = Value::Pending(BUSY);
+        }
         cx.spawn(async move |this, cx| {
             let (active, registration, result) = cx
                 .background_executor()
@@ -246,11 +284,11 @@ impl Console {
                 ));
             }
             let _ = this.update(cx, |console, cx| {
-                *console.gaming_home_rows() = rows(
-                    console.config.gaming_home_on_open,
-                    active,
-                    registration.as_ref().ok(),
-                );
+                if gaming_home::ENABLED {
+                    *console.gaming_home_rows() = rows(console.config.gaming_home_on_open, active, registration.as_ref().ok());
+                } else {
+                    console.update_legacy_home(registration.as_ref().ok());
+                }
                 if let Err(error) = &result {
                     let message = if error == gaming_home::HOME_REQUIRED {
                         t(gaming_home::HOME_REQUIRED)
@@ -281,6 +319,20 @@ impl Console {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn legacy_installations_only_offer_cleanup() {
+        let mut status = Status { compatible_build: true, developer_mode: true, package_files: true,
+            registered: false, selected: false, running_as_home: false, can_restore_home: false };
+        assert!(legacy_home_action(None).is_none());
+        assert!(legacy_home_action(Some(&status)).is_none());
+        status.registered = true;
+        assert_eq!(legacy_home_action(Some(&status)).unwrap().title, UNREGISTER);
+        status.selected = true;
+        assert_eq!(legacy_home_action(Some(&status)).unwrap().title, MANAGE);
+        status.can_restore_home = true;
+        assert_eq!(legacy_home_action(Some(&status)).unwrap().title, RESTORE);
+    }
 
     fn actionable(rows: &[Row], title: &str) -> bool {
         if let Some(action) = Action::for_row(title) {

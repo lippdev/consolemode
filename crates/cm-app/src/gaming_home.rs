@@ -3,6 +3,8 @@
 use std::ffi::{c_char, c_void};
 use std::sync::{Mutex, OnceLock, atomic::{AtomicBool, AtomicU64, Ordering}};
 
+pub const ENABLED: bool = cfg!(feature = "experimental-fse");
+
 pub const HOME_REQUIRED: &str = crate::i18n::n("Registre e selecione o Console Mode como Home em Sistema › Inicialização antes de usar FSE");
 
 static TRANSITION: Mutex<()> = Mutex::new(());
@@ -117,6 +119,7 @@ fn request_state(target: bool, track_home: bool) -> Result<(), &'static str> {
 impl crate::home::Console {
     /// One fallback after a direct foreground attempt, only if Xbox still owns focus.
     pub(crate) fn rescue_home_foreground(&mut self, cx: &mut gpui::Context<Self>) {
+        if !ENABLED { return; }
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(std::time::Duration::from_millis(600)).await;
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
@@ -149,7 +152,7 @@ impl crate::home::Console {
 
     /// An explicit return to the desktop waits for session restoration before leaving FSE.
     pub(crate) fn return_to_pc(&mut self, cx: &mut gpui::Context<Self>) {
-        if active() != Some(true) && !crate::stage::is_gaming_home() {
+        if !ENABLED || (active() != Some(true) && !crate::stage::is_gaming_home()) {
             complete_entry();
             if let Some(r) = &self.running { let _ = r.commands.send(crate::engine::Command::Stop); }
             return;

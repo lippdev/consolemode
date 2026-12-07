@@ -4,6 +4,8 @@ English (US) release notes, mirroring CHANGELOG.md (Brazilian Portuguese). Befor
 
 ## [Unreleased]
 
+- Alpha 2.0.0-alpha.1 launches apps from the desktop. Experimental Windows Home integration is deferred. Earlier installations can restore their previous Home in System → Startup.
+
 - The 2.0 alpha plays the Console Mode startup sound with every opening animation.
 
 - The 2.0 welcome screen shows recent Steam games when enabled, a display and audio summary, and a shortcut to test your controller. The launcher row is unchanged.
