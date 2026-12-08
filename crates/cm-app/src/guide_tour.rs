@@ -1,5 +1,5 @@
 //! The session menu's guided tour (1.7 SessionMenuTour): offered the first time the menu opens, and
-//! then on Y in the menu or from Sistema → Sobre. Each stop selects the button it talks about (the
+//! then on Y in the menu. Each stop selects the button it talks about (the
 //! rest of the menu dims) and a card says what that button does. The stops are in
 //! `cm_core::session_menu_tour`; the first-run tour of the whole app is in tour.rs.
 
@@ -47,7 +47,7 @@ pub(crate) fn texts(stop: Stop, preview: bool) -> (&'static str, &'static str) {
     match stop {
         Stop::Invite => (n("Primeira vez neste menu?"), n("Um tour rápido mostra o que cada botão faz. Para ver de novo depois, aperte Y aqui no menu.")),
         Stop::BackToGame => (n("Voltar ao jogo"), n("Fecha este menu e devolve o controle ao jogo, do jeito que estava. O B faz o mesmo de qualquer ponto do menu.")),
-        Stop::Windows => (n("Janelas"), n("Os programas abertos, em miniatura, como no Win + Tab. ↑ e ↓ escolhem a janela, A traz ela para a frente e X pede para ela fechar.")),
+        Stop::Windows => (n("Janelas"), n("A entra nas miniaturas. Use o direcional para escolher uma janela, A para ir até ela, X para fechar e B para voltar aos botões.")),
         Stop::Display if preview => (n("Tela"), n("A tela de jogo e a resolução. Durante uma sessão, HDR e VRR ligam e desligam aqui; fora dela, como agora, só mostra como está.")),
         Stop::Display => (n("Tela"), n("A tela de jogo e a resolução. ↑ e ↓ escolhem HDR ou VRR e A liga ou desliga na hora; ao encerrar a sessão, tudo volta ao que era antes.")),
         Stop::Volume => (n("Volume"), n("Com este botão em foco, ↑ e ↓ ajustam o volume de 5 em 5 e X troca a saída de áudio; ao encerrar a sessão, o áudio volta ao que era antes.")),
@@ -60,10 +60,9 @@ pub(crate) fn texts(stop: Stop, preview: bool) -> (&'static str, &'static str) {
 }
 
 impl Console {
-    /// The menu just opened: start the tour Sistema asked for, or offer it if it was never taken.
+    /// The menu just opened: offer the tour if it was never taken.
     pub(crate) fn on_guide_opened(&mut self, cx: &mut Context<Self>) {
-        if std::mem::take(&mut self.tour_on_open) { self.start_guide_tour(false, cx); }
-        else if !self.config.session_menu_tour_done { self.start_guide_tour(true, cx); }
+        if !self.config.session_menu_tour_done { self.start_guide_tour(true, cx); }
     }
 
     /// Y in the menu: the tour straight away, no invite. `invite`: it is being offered.
@@ -85,10 +84,9 @@ impl Console {
     /// The menu closed under the tour (☰, the session ending): it is put away and still offered next time.
     pub(crate) fn drop_guide_tour(&mut self) {
         self.guide_tour = None;
-        self.tour_on_open = false;
     }
 
-    /// B, "Pular" or "Agora não", or the last stop done: not offered again (Y and Sistema still show it).
+    /// B, "Pular" or "Agora não", or the last stop done: not offered again (Y still shows it).
     fn end_guide_tour(&mut self, cx: &mut Context<Self>) {
         let Some(t) = self.guide_tour.take() else { return };
         crate::startup_log(&match t.stop() {

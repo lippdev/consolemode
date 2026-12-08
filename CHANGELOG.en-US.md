@@ -4,6 +4,10 @@ English (US) release notes, mirroring CHANGELOG.md (Brazilian Portuguese). Befor
 
 ## [Unreleased]
 
+- In the session menu, press A on Windows to enter the grid. Use the D-pad to choose a window, A to switch to it, X to request closing it, and B to return to the menu bar.
+
+- The 2.0 alpha keeps the Home row steady when opening card options, opens Licenses in Notepad, and removes the two tour shortcuts from About. Only controller navigation plays button sounds.
+
 - Alpha 2.0.0-alpha.1 launches apps from the desktop. Experimental Windows Home integration is deferred. Earlier installations can restore their previous Home in System → Startup.
 
 - The 2.0 alpha plays the Console Mode startup sound with every opening animation.

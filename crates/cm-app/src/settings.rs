@@ -38,10 +38,6 @@ impl Value {
     }
 }
 
-/// Aparência → Início: the recent Steam games in the Home row. Off by default (owner's call).
-pub const TOUR_AGAIN: &str = "Ver o tour de novo";
-/// Sobre: the session menu's own tour, in a preview of the menu (1.7 "Tour do menu da sessão").
-pub const GUIDE_TOUR_ROW: &str = "Tour do menu da sessão";
 /// Aparência → Abertura (1.7 introStyle, introSound): the opening when the app starts.
 pub const INTRO_STYLE_ROW: &str = "Estilo da abertura";
 pub const INTRO_SOUND_ROW: &str = "Som da abertura";
@@ -185,8 +181,6 @@ pub fn system() -> Vec<Category> {
         Category { icon: glyph::INFO, title: "Sobre", desc: "Licenças, registros e relatar um problema.", sections: vec![
             Section { title: "Sobre", rows: vec![
                 r("Relatar um problema", "", Value::Link(None)),
-                r(TOUR_AGAIN, "", Value::Link(None)),
-                r(GUIDE_TOUR_ROW, "Explica cada botão do menu que abre sobre o jogo. Abre o menu numa prévia, sem iniciar uma sessão.", Value::Link(None)),
                 r("Abrir a pasta de registros", "", Value::Link(None)),
                 r("Licenças", "", Value::Link(None)),
             ]},
@@ -507,25 +501,28 @@ impl Console {
         let (title, value) = (r.title, r.value.clone());
         if let Some(action) = gaming_home_settings::Action::for_row(title) { return self.change_gaming_home(action, cx); }
         if tv::TEXT_ROWS.contains(&title) || title == tv::TEST_ROW { let desc = r.desc; return self.tv_row_pressed(title, desc, cx); }
-        if title == TOUR_AGAIN { self.nav = Nav::default(); return self.start_tour(cx); }
         if title == INTRO_PREVIEW_ROW { return self.preview_intro(cx); }
         if title == crate::wake::WAKE_ROW { return self.wake_row_pressed(cx); }
-        if title == GUIDE_TOUR_ROW {
-            // the menu opens (a preview outside a session) with its tour running
-            self.nav = Nav::default();
-            self.tab = 0;
-            self.tour_on_open = true;
-            return self.open_guide(cx);
-        }
         match title {
             // gathers a diagnostic report, copies and saves it, and opens a new issue on GitHub (the owner triages there)
             "Relatar um problema" => return self.report_problem(cx),
             "Abrir a pasta de registros" => { cm_platform::launch::open(&self.paths.data_dir.to_string_lossy()); return; }
             "Licenças" => {
-                // installed: next to the exe; development: the repository's copy
-                let exe = std::env::current_exe().unwrap_or_default();
-                let found = exe.ancestors().skip(1).take(4).flat_map(|d| [d.join("THIRD_PARTY_NOTICES.md"), d.join("docs/v2/THIRD_PARTY_NOTICES.md")]).find(|p| p.exists());
-                if let Some(p) = found { cm_platform::launch::open(&p.to_string_lossy()); }
+                // Display the shipped text even when Windows has no Markdown file association.
+                cx.spawn(async move |this, cx| {
+                    let opened = cx.background_executor().spawn(async {
+                        let Ok(exe) = std::env::current_exe() else { return false };
+                        let Some(windows) = std::env::var_os("SystemRoot") else { return false };
+                        let viewer = std::path::PathBuf::from(windows).join("System32/notepad.exe");
+                        exe.ancestors().skip(1).take(4)
+                            .flat_map(|dir| [dir.join("THIRD_PARTY_NOTICES.md"), dir.join("docs/v2/THIRD_PARTY_NOTICES.md")])
+                            .find(|path| path.is_file())
+                            .is_some_and(|path| std::process::Command::new(viewer).arg(path).spawn().is_ok())
+                    }).await;
+                    if !opened {
+                        let _ = this.update(cx, |console, cx| console.show_toast(t("Não foi possível abrir as licenças."), cx));
+                    }
+                }).detach();
                 return;
             }
             _ => {}

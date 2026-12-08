@@ -135,14 +135,15 @@ impl Console {
     }
 
     /// "Janelas", like Win + Tab: a picture of every open window with its name over it, in rows;
-    /// the one ↑↓ picked has the ring.
+    /// the active tile has the ring while the grid owns focus.
     fn windows_grid(&self, ui: &Ui, cx: &mut Context<Self>) -> gpui::AnyElement {
         let n = self.guide_windows.len();
         let cols = Self::grid_cols(n);
-        let (tw, th) = (if cols <= 2 { 520. } else if cols == 3 { 440. } else { 360. }, 0.);
-        let th = if th > 0. { th } else { tw * 9. / 16. };
-        let tiles = self.guide_windows.iter().enumerate().map(|(i, w)| {
-            let focused = i == self.guide_row;
+        let tw = if cols <= 2 { 520. } else if cols == 3 { 440. } else { 360. };
+        let th = tw * 9. / 16.;
+        let page = self.window_page();
+        let tiles = self.guide_windows.iter().enumerate().skip(page.start).take(page.len()).map(|(i, w)| {
+            let focused = self.windows_focused && i == self.guide_row;
             // the window's live picture, drawn by Windows exactly over this box; its name shows
             // when Windows can't draw it (minimized)
             let (thumbs, src) = (self.live_thumbs.clone(), w.hwnd);
@@ -162,12 +163,37 @@ impl Console {
                     .child(div().font_weight(FontWeight::SEMIBOLD).child(SharedString::from(w.process.clone())))
                     .child(div().text_color(color::mute()).overflow_hidden().child(SharedString::from(w.title.clone()))))
                 .child(div().relative().child(frame).child(ring))
-                .on_click(cx.listener(move |this, _, _, cx| { this.guide_row = i; this.guide_activate(GUIDE_WINDOWS, cx); cx.notify(); }))
+                .on_click(cx.listener(move |this, _, _, cx| { this.guide_row = i; this.windows_focused = true; this.guide_activate(GUIDE_WINDOWS, cx); cx.notify(); }))
         }).collect::<Vec<_>>();
         let body: gpui::AnyElement = if n == 0 {
             div().text_size(ui.u(24.)).text_color(color::mute()).child(t("Nenhuma outra janela aberta")).into_any_element()
         } else {
-            div().flex().flex_wrap().justify_center().gap_x(ui.u(36.)).gap_y(ui.u(30.)).max_w(ui.u(cols as f32 * (tw + 36.))).children(tiles).into_any_element()
+            let mut grid = div().flex().flex_col().gap(ui.u(30.));
+            let mut tiles = tiles.into_iter().peekable();
+            while tiles.peek().is_some() {
+                grid = grid.child(div().flex().gap(ui.u(36.)).children(tiles.by_ref().take(cols)));
+            }
+            let capacity = cols * 2;
+            if n > capacity {
+                let mut pages = div().flex().items_center().justify_center().gap(ui.u(16.));
+                for (id, icon, target) in [
+                    ("windows-prev", glyph::CHEVRON_LEFT, page.start.checked_sub(capacity)),
+                    ("windows-next", glyph::CHEVRON_RIGHT, (page.end < n).then_some(page.end)),
+                ] {
+                    if let Some(index) = target {
+                        pages = pages.child(div().id(id).cursor_pointer().p(ui.u(6.))
+                            .child(ui.icon(icon, 30., color::ink()))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.windows_focused = true;
+                                this.guide_row = index;
+                                this.show_live_thumbs();
+                                cx.notify();
+                            })));
+                    }
+                }
+                grid = grid.child(pages);
+            }
+            grid.into_any_element()
         };
         let (ui2, dv) = (*ui, motion::dist(12.));
         div().absolute().left_0().top(ui.u(130.)).w_full().bottom(ui.u(250.)).flex().items_center().justify_center()
@@ -179,9 +205,27 @@ impl Console {
     /// Columns of the windows grid for `n` windows.
     pub(crate) fn grid_cols(n: usize) -> usize { match n { 0..=2 => n.max(1), 3 | 5 | 6 | 9 => 3, _ => 4 } }
 
+    fn window_page(&self) -> std::ops::Range<usize> {
+        let count = self.guide_windows.len();
+        let capacity = Self::grid_cols(count) * 2;
+        let start = self.guide_row / capacity * capacity;
+        start..(start + capacity).min(count)
+    }
+
+    fn window_neighbor(index: usize, count: usize, direction: Pad) -> usize {
+        let cols = Self::grid_cols(count);
+        match direction {
+            Pad::Left if index % cols > 0 => index - 1,
+            Pad::Right if index % cols + 1 < cols && index + 1 < count => index + 1,
+            Pad::Up if index >= cols => index - cols,
+            Pad::Down if (index / cols + 1) * cols < count => (index + cols).min(count - 1),
+            _ => index,
+        }
+    }
+
     /// "Janelas" got focus: the live pictures may show (only for the windows listed now).
     fn show_live_thumbs(&mut self) {
-        let hwnds: Vec<isize> = self.guide_windows.iter().map(|w| w.hwnd).collect();
+        let hwnds: Vec<isize> = self.guide_windows[self.window_page()].iter().map(|w| w.hwnd).collect();
         let mut t = self.live_thumbs.borrow_mut();
         t.retain(&hwnds);
         t.active = true;
@@ -256,7 +300,21 @@ impl Console {
             },
             View::Guide { .. } if self.guide_tour.is_some() => { self.guide_tour_press(p, cx); }
             View::Guide { sel } => match p {
-                Pad::Y => self.start_guide_tour(false, cx),
+                Pad::Left | Pad::Right | Pad::Up | Pad::Down if self.windows_focused => {
+                    let next = Self::window_neighbor(self.guide_row, self.guide_windows.len(), p);
+                    if next != self.guide_row {
+                        let previous = self.window_page();
+                        self.guide_row = next;
+                        if !previous.contains(&next) { self.show_live_thumbs(); }
+                        self.sounds.play(Sound::Move);
+                    }
+                }
+                Pad::B if self.windows_focused => {
+                    self.windows_focused = false;
+                    self.sounds.play(Sound::Back);
+                }
+                Pad::X if self.windows_focused => self.close_listed_window(cx),
+                Pad::Y if !self.windows_focused => self.start_guide_tour(false, cx),
                 Pad::Left if sel > 0 => self.guide_select(sel - 1),
                 Pad::Right if sel + 1 < GUIDE.len() => self.guide_select(sel + 1),
                 Pad::Up | Pad::Down if sel == GUIDE_VOLUME => {
@@ -264,13 +322,6 @@ impl Console {
                     self.set_volume(v);
                 }
                 Pad::X if sel == GUIDE_VOLUME => self.cycle_output(true),
-                // "Janelas": the button keeps focus; ↑↓ pick the window, A brings it up, X asks it to close
-                Pad::Up | Pad::Down if sel == GUIDE_WINDOWS && !self.guide_windows.is_empty() => {
-                    let n = self.guide_windows.len();
-                    self.guide_row = if p == Pad::Up { (self.guide_row + n - 1) % n } else { (self.guide_row + 1) % n };
-                    self.sounds.play(Sound::Move);
-                }
-                Pad::X if sel == GUIDE_WINDOWS => self.close_listed_window(),
                 Pad::Up | Pad::Down if sel == GUIDE_SCREEN && !self.screen_toggles().is_empty() => {
                     let n = self.screen_toggles().len();
                     self.guide_row = if p == Pad::Up { (self.guide_row + n - 1) % n } else { (self.guide_row + 1) % n };
@@ -471,6 +522,7 @@ impl Console {
     /// A button of the session menu got focus: its panel reads what it shows, fresh.
     pub(crate) fn guide_select(&mut self, sel: usize) {
         self.view = View::Guide { sel };
+        self.windows_focused = false;
         self.vol_anim += 1;
         self.guide_row = 0;
         self.live_thumbs.borrow_mut().clear();
@@ -512,25 +564,36 @@ impl Console {
         self.hardware.outputs.iter().find(|o| Some(&o.id) == cur.as_ref()).map(|o| o.label.to_string()).unwrap_or_else(|| "—".into())
     }
 
-    fn close_listed_window(&mut self) {
+    fn close_listed_window(&mut self, cx: &mut Context<Self>) {
         if let Some(w) = self.guide_windows.get(self.guide_row) {
             cm_platform::session_menu_win::request_close(w.hwnd);
             self.sounds.play(Sound::Back);
-            std::thread::sleep(std::time::Duration::from_millis(250));
-            self.guide_windows = cm_platform::session_menu_win::list_windows();
-            self.guide_row = self.guide_row.min(self.guide_windows.len().saturating_sub(1));
-            self.show_live_thumbs();
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(Duration::from_millis(250)).await;
+                let _ = this.update(cx, |this, cx| {
+                    if this.view != (View::Guide { sel: GUIDE_WINDOWS }) || this.guide_tour.is_some() { return; }
+                    let selected = this.guide_windows.get(this.guide_row).map(|w| w.hwnd);
+                    this.guide_windows = cm_platform::session_menu_win::list_windows();
+                    this.guide_row = this.guide_windows.iter().position(|w| Some(w.hwnd) == selected)
+                        .unwrap_or_else(|| this.guide_row.min(this.guide_windows.len().saturating_sub(1)));
+                    this.windows_focused &= !this.guide_windows.is_empty();
+                    this.show_live_thumbs();
+                    cx.notify();
+                });
+            }).detach();
         }
     }
 
     fn guide_activate(&mut self, sel: usize, cx: &mut Context<Self>) {
         self.sounds.play(Sound::Confirm);
         if sel == GUIDE_WINDOWS {
+            if !self.windows_focused {
+                self.windows_focused = !self.guide_windows.is_empty();
+                return;
+            }
             // a window to the front: the app steps aside like "Voltar ao jogo"
             if let Some(w) = self.guide_windows.get(self.guide_row).map(|w| w.hwnd) {
-                self.close_overlay(cx);
-                self.app_in_front = false;
-                if let Some(win) = self.window { cx.defer(move |cx| { let _ = win.update(cx, |_, w, _| { w.set_background_appearance(gpui::WindowBackgroundAppearance::Opaque); crate::stage::step_aside(w); }); cm_platform::session_menu_win::activate(w); }); }
+                self.dismiss_overlay(true, Some(w), cx);
             }
             return;
         }
@@ -553,12 +616,12 @@ impl Console {
             // A launcher session owns only the FSE transition it started.
             if let Some(run) = self.running.as_ref().filter(|run| run.use_fse) {
                 let _ = run.commands.send(crate::engine::Command::Stop);
-                return self.dismiss_overlay(false, cx);
+                return self.dismiss_overlay(false, None, cx);
             }
             // Encerrar sessão: the engine puts the desk back and sends Ended
             let leaving_home = crate::gaming_home::ENABLED && (crate::stage::is_gaming_home() || crate::gaming_home::active() == Some(true));
             self.return_to_pc(cx);
-            return self.dismiss_overlay(leaving_home, cx);
+            return self.dismiss_overlay(leaving_home, None, cx);
         }
         if sel == 0 {
             self.close_overlay(cx);
@@ -567,25 +630,27 @@ impl Console {
 
     /// Back to the Home (or back to the game / desktop when closing the full-screen session menu).
     pub(crate) fn close_overlay(&mut self, cx: &mut Context<Self>) {
-        self.dismiss_overlay(false, cx);
+        self.dismiss_overlay(false, None, cx);
     }
 
-    fn dismiss_overlay(&mut self, returning_to_desktop: bool, cx: &mut Context<Self>) {
+    fn dismiss_overlay(&mut self, returning_to_desktop: bool, target_window: Option<isize>, cx: &mut Context<Self>) {
         let old = self.view;
         self.view = View::Home;
         if matches!(old, View::Guide { .. }) {
+            self.windows_focused = false;
             self.drop_guide_tour();
             self.live_thumbs.borrow_mut().clear();
             let in_session = self.running.is_some();
             let from_tray = std::mem::take(&mut self.guide_from_tray);
-            if in_session || from_tray {
+            if in_session || from_tray || target_window.is_some() {
                 self.app_in_front = false;
             }
             if let Some(w) = self.window {
                 cx.spawn(async move |_, cx| {
                     let _ = cx.update_window(w, |_, w, _| {
                         w.set_background_appearance(gpui::WindowBackgroundAppearance::Opaque);
-                        if in_session {
+                        if in_session || target_window.is_some() {
+                            if !in_session { crate::stage::back_home(w); }
                             crate::stage::step_aside(w);
                         } else {
                             crate::stage::back_home(w);
@@ -594,7 +659,9 @@ impl Console {
                             }
                         }
                     });
-                    if !in_session && !from_tray && !returning_to_desktop {
+                    if let Some(hwnd) = target_window {
+                        cm_platform::session_menu_win::activate(hwnd);
+                    } else if !in_session && !from_tray && !returning_to_desktop {
                         cx.background_executor().timer(Duration::from_millis(250)).await;
                         let _ = cx.update_window(w, |_, w, _| crate::stage::back_home_front(w));
                     }
@@ -662,6 +729,8 @@ impl Console {
             }
         }
         self.app_in_front = true;
+        self.windows_focused = false;
+        self.live_thumbs.borrow_mut().clear();
         self.view = View::Guide { sel: 0 };
         self.exiting = None;
         self.menu_anim += 1;
@@ -1009,7 +1078,7 @@ impl Console {
         let mut layer = div().absolute().top_0().left_0().size_full();
         // a click anywhere else closes the menu
         if entering {
-            layer = layer.child(div().id("card-menu-away").absolute().top_0().left_0().size_full()
+            layer = layer.child(div().id("card-menu-away").occlude().absolute().top_0().left_0().size_full()
                 .on_click(cx.listener(|this, _, _, cx| { this.close_overlay(cx); this.sounds.play(Sound::Back); })));
         }
         layer.child(panel)
@@ -1096,9 +1165,19 @@ impl Console {
                 let danger = i == GUIDE.len() - 1;
                 let mut b = div().id(("guide", i)).relative().size(ui.u(84.)).rounded_full().flex().items_center().justify_center().cursor_pointer()
                     .border(ui.u(3.)).child(ui.icon(*icon, 40., if danger { color::accent() } else { color::ink() }))
-                    .on_click(cx.listener(move |this, _, _, cx| { if matches!(this.view, View::Guide { .. }) && this.guide_tour.is_none() { if this.view != (View::Guide { sel: i }) { this.guide_select(i); } else { this.guide_activate(i, cx); } cx.notify(); } }));
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if !matches!(this.view, View::Guide { .. }) || this.guide_tour.is_some() { return; }
+                        let selected = this.view == (View::Guide { sel: i });
+                        if !selected { this.guide_select(i); }
+                        if i == GUIDE_WINDOWS {
+                            this.windows_focused = !this.guide_windows.is_empty();
+                        } else if selected {
+                            this.guide_activate(i, cx);
+                        }
+                        cx.notify();
+                    }));
                 if i == sel {
-                    b = b.border_color(color::focus()).bg(ui.focus_fill(0.17, 0.09)).shadow(ui.raised(ui.lift_md(), 0.2))
+                    b = b.border_color(if self.windows_focused { gpui::transparent_black() } else { color::focus() }).bg(ui.focus_fill(0.17, 0.09)).shadow(ui.raised(ui.lift_md(), 0.2))
                         .child(div().absolute().bottom(ui.u(104.)).left(ui.u(-120.)).w(ui.u(324.)).flex().justify_center()
                             .text_size(ui.u(22.)).font_weight(FontWeight::SEMIBOLD).whitespace_nowrap().child(t(label)));
                 } else {
@@ -1166,11 +1245,12 @@ impl Console {
             View::CardMenu { .. } => (vec![(Pad::B, Glyph::Text("B"), t("Fechar"))], vec![(Pad::A, Glyph::Text("A"), t("Selecionar"))]),
             View::Moving => (vec![(Pad::B, Glyph::Text("B"), t("Concluir"))], vec![(Pad::Left, Glyph::Icon(glyph::SWAP_HORIZ), t("Mover"))]),
             View::Guide { .. } if self.guide_tour.is_some() => (vec![], vec![]),
+            View::Guide { .. } if self.windows_focused => (vec![(Pad::B, Glyph::Text("B"), t("Voltar"))], vec![(Pad::X, Glyph::Text("X"), t("Fechar janela")), (Pad::A, Glyph::Text("A"), t("Ir para a janela"))]),
             View::Guide { sel } => (
                 vec![(Pad::B, Glyph::Text("B"), t("Fechar")), (Pad::Y, Glyph::Text("Y"), t("Tour"))],
                 match sel {
                     GUIDE_VOLUME => vec![(Pad::Up, Glyph::Icon(glyph::VOLUME_UP), t("Volume ↑↓")), (Pad::X, Glyph::Text("X"), t("Saída de áudio"))],
-                    GUIDE_WINDOWS if !self.guide_windows.is_empty() => vec![(Pad::Up, Glyph::Icon(glyph::SELECT_WINDOW), t("Escolher janela")), (Pad::X, Glyph::Text("X"), t("Fechar janela")), (Pad::A, Glyph::Text("A"), t("Ir para a janela"))],
+                    GUIDE_WINDOWS if !self.guide_windows.is_empty() => vec![(Pad::A, Glyph::Text("A"), t("Escolher janela"))],
                     GUIDE_WINDOWS => vec![],
                     GUIDE_FPS => vec![(Pad::Up, Glyph::Icon(glyph::SPEED), t("Limite ↑↓"))],
                     GUIDE_SCREEN if !self.screen_toggles().is_empty() => vec![(Pad::A, Glyph::Text("A"), t("Mudar"))],
@@ -1180,6 +1260,24 @@ impl Console {
                 },
             ),
         })
+    }
+}
+
+#[cfg(test)]
+mod window_grid_tests {
+    use super::{Console, Pad};
+
+    #[test]
+    fn directions_follow_rows_and_stop_at_the_grid_edges() {
+        let step = |i, p| Console::window_neighbor(i, 5, p);
+        assert_eq!(step(0, Pad::Right), 1);
+        assert_eq!(step(2, Pad::Right), 2);
+        assert_eq!(step(3, Pad::Left), 3);
+        assert_eq!(step(1, Pad::Up), 1);
+        assert_eq!(step(2, Pad::Down), 4);
+        assert_eq!(step(4, Pad::Down), 4);
+        assert_eq!(step(4, Pad::Up), 1);
+        assert_eq!(Console::window_neighbor(6, 11, Pad::Down), 10);
     }
 }
 

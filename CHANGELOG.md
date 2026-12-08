@@ -4,6 +4,10 @@ Notas em português do Brasil; a versão em inglês (Estados Unidos) fica em `CH
 
 ## [Unreleased]
 
+- No menu da sessão, A em Janelas entra nas miniaturas. O direcional escolhe a janela, A alterna para ela, X pede para fechar e B volta à barra.
+
+- A alpha 2.0 estabiliza a fileira ao abrir as opções de um card, abre Licenças no Bloco de Notas e remove os dois atalhos de tour em Sobre. Os sons de navegação tocam somente com o controle.
+
 - A alpha 2.0.0-alpha.1 abre os iniciadores pelo desktop. A integração experimental com a Home do Windows foi adiada. Instalações anteriores podem restaurar a Home em Sistema → Inicialização.
 
 - A alpha 2.0 usa o som de abertura do Console Mode em todos os estilos visuais.

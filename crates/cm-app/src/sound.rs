@@ -26,6 +26,20 @@ impl Style {
     pub fn from_config(s: &str) -> Style { if s == "soft" { Style::Soft } else { Style::Console } }
 }
 
+thread_local! {
+    static CONTROLLER_INPUT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+pub(crate) fn from_controller(action: impl FnOnce()) {
+    let previous = CONTROLLER_INPUT.replace(true);
+    action();
+    CONTROLLER_INPUT.set(previous);
+}
+
+fn should_play(sound: Sound, enabled: bool) -> bool {
+    sound.is_boot() || (enabled && CONTROLLER_INPUT.get())
+}
+
 pub struct Sounds {
     /// The audio output, open only while sounds are playing or were played a moment ago: an open
     /// output keeps a thread feeding silence to the device, the biggest cost of an idle app.
@@ -73,7 +87,7 @@ impl Sounds {
     }
 
     pub fn play(&self, s: Sound) {
-        if !self.enabled && !s.is_boot() { return; }
+        if !should_play(s, self.enabled) { return; }
         let Some(out) = self.output() else { return };
         let gain = gain(self.volume);
         if self.style == Style::Soft && !s.is_boot() {
@@ -109,6 +123,17 @@ pub fn gain(volume: u8) -> f32 { let v = volume.min(100) as f32 / 100.; v * v * 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn navigation_audio_is_scoped_to_controller_events() {
+        assert!(!should_play(Sound::Confirm, true));
+        from_controller(|| {
+            assert!(should_play(Sound::Confirm, true));
+            assert!(!should_play(Sound::Move, false));
+        });
+        assert!(!should_play(Sound::Back, true));
+        assert!(should_play(Sound::Boot, false));
+    }
+
     #[test]
     fn opening_sound_decodes() {
         let sound = rodio::Decoder::new(Cursor::new(BOOT)).unwrap();

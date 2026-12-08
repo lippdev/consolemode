@@ -906,7 +906,8 @@ Nada abaixo foi executado de verdade na 2.0: o código compila e as regras puras
 - [ ] FPS: trocar entre Sem limite / 30 / 60 / 120 / 144 aplica o limite no RTSS na hora; ao encerrar, o limite antigo do RTSS volta.
 - [ ] Visão de tarefas abre a Visão de tarefas do Windows.
 - [ ] Primeira abertura (pasta de dados vazia): o tour aparece, ← → navega, B pula; não aparece de novo na próxima abertura.
-- [ ] Sistema → Sobre → "Ver o tour de novo" mostra o tour outra vez.
+- [ ] Na Início, abrir e fechar os três pontos várias vezes mantém os cards na mesma posição. Com os sons de navegação ligados, alternar mouse, controle e teclado: só as ações do controle emitem som.
+- [ ] Sistema → Sobre mostra Relatar um problema, Abrir a pasta de registros e Licenças. Abrir Licenças exibe os avisos e o Console Mode continua respondendo.
 - [ ] Som de abertura toca ao abrir o app (não toca com `--tray` nem quando o "som de abertura" do 1.7 estava desligado).
 - [ ] Sistema → Som: estilo "Suave" troca os sons por tons curtos; o volume dos sons muda de verdade; desligar os sons silencia tudo.
 - [ ] Sistema → Sobre → "Relatar um problema" abre uma issue nova no GitHub já com a versão.
@@ -979,7 +980,7 @@ Seis idiomas: pt-BR, en-US, es-ES, de-DE, fr-FR, ru-RU (`crates/cm-app/locales`)
 **Textos**
 - [ ] Início, Sessão e Sistema (todas as categorias) em inglês e em russo: nada em português, o cirílico aparece (sem quadradinhos). Resultado: ______
 - [ ] Alemão e russo (textos mais longos): nenhuma descrição passa da borda direita, nada se sobrepõe aos cards da Início nem às dicas da barra de baixo. Resultado: ______
-- [ ] Tour (Sistema → Sobre → Ver o tour de novo), card menu (Y num jogo ou app próprio), editor de argumentos, tela "Está vendo esta tela?" e menu da sessão: tudo traduzido, botões legíveis. Resultado: ______
+- [ ] Tour (primeira abertura), card menu (Y num jogo ou app próprio), editor de argumentos, tela "Está vendo esta tela?" e menu da sessão: tudo traduzido, botões legíveis. Resultado: ______
 - [ ] Mensagens (toasts): sessão encerrada, "<app> fechou", atualização (procurar, baixar), erros ao salvar apps. Resultado: ______
 - [ ] "Última vez" e "Steam · última vez" em dias e meses (em russo: 1/21 dia, 2–4 dias, 5+ dias; 1 mês, 2–4 meses, 5+ meses). Resultado: ______
 - [ ] Bandeja (botão direito no ícone): Abrir, Menu da sessão, Encerrar sessão e Sair no idioma escolhido, e mudam ao trocar o idioma sem reiniciar. Resultado: ______
@@ -1006,7 +1007,6 @@ Itens portados depois do primeiro corte da 2.0. Sempre com `CM2_DATA_DIR` numa p
 - [ ] Durante o tour os painéis de Janelas/Volume/FPS não aparecem e clicar nos botões do menu não faz nada. Resultado: ______
 - [ ] Fechar o menu com o tour aberto (☰ de novo, sessão acabando) guarda o tour: ele é oferecido de novo na próxima abertura. Resultado: ______
 - [ ] Y no menu abre o tour direto (sem convite), em qualquer abertura. Dentro de uma sessão com "Menu da sessão" = Select + Y: apertar o Y do atalho para fechar o menu **não** abre o tour. Resultado: ______
-- [ ] Sistema → Sobre → "Tour do menu da sessão" abre o menu numa prévia (fora de uma sessão) com o tour já rodando; as paradas "Tela e som" e "Fechar menu" explicam o que acontece fora de uma sessão. Dentro de uma sessão, o texto de "Encerrar sessão" diz que as telas voltam. Resultado: ______
 - [ ] Em inglês, alemão e russo: os textos do tour cabem no cartão. Resultado: ______
 
 **Abertura (logo sobre a interface ao abrir o app)** (os três estilos foram vistos ao vivo, em janela; o som e a TV só com você)
@@ -1117,7 +1117,7 @@ Teste lado a lado com a sua cópia: `CM2_INSTANCE=teste` dá ao app de teste mut
 
 ### 2.0: menu da sessão — Janelas em miniaturas, Tela com HDR/VRR, Volume com a saída
 - [ ] Janelas: com o botão em foco aparecem as miniaturas das janelas abertas (como Win + Tab), com nome do programa e título
-- [ ] Com o botão Janelas em foco, ↑↓ escolhem a miniatura (anel branco); A traz a janela para a frente; X pede para fechar; ←→ continuam trocando de botão
+- [ ] Em Janelas, A entra na grade. Testar ←→ na mesma linha, ↑↓ entre linhas e uma última linha incompleta. X pede para fechar a janela selecionada; a grade mantém o foco. A traz a janela para a frente. B devolve o foco à barra, onde ←→ voltam a trocar de botão. Sem janelas, a barra mantém o foco.
 - [ ] Miniaturas ao vivo (DWM, como o Alt + Tab): mexem junto com a janela; minimizada mostra o nome; jogo em DirectX aparece; abrir e fechar o menu muitas vezes não aumenta a memória
 - [ ] Tela (numa sessão): tela de jogo e resolução; ↑↓ escolhem HDR ou VRR e A liga/desliga na hora
 - [ ] VRR mudado pelo menu volta ao que era ao encerrar a sessão (e depois de um travamento, pela recuperação)

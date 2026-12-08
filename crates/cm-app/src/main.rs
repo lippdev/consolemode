@@ -168,7 +168,7 @@ fn main() {
             while let Some(ev) = rx.next().await {
                 // in a session the app is out of the way: input only counts once ☰ is held
                 let (in_session, guide_open, w) = c.read_with(cx, |con, _| (con.running.is_some(), matches!(con.view, home::View::Guide { .. }), con.window));
-                match ev {
+                sound::from_controller(|| match ev {
                     input::Input::MenuHeld => {
                         c.update(cx, |con, cx| {
                             if matches!(con.view, home::View::Guide { .. }) {
@@ -188,7 +188,7 @@ fn main() {
                     input::Input::Battery(list) => c.update(cx, |con, cx| con.set_batteries(list, cx)),
                     input::Input::CaptureLive(mask) => c.update(cx, |con, cx| con.capture_live(mask, cx)),
                     input::Input::Captured(mask) => c.update(cx, |con, cx| con.capture_done(mask, cx)),
-                }
+                });
             }
         }).detach();
         cx.spawn(async move |cx| loop {

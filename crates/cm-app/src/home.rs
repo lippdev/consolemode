@@ -175,7 +175,6 @@ pub struct Console {
     pub(crate) intro: Option<crate::intro::Intro>,
     pub(crate) intro_run: usize,
     pub(crate) guide_tour: Option<crate::guide_tour::GuideTour>,
-    pub(crate) tour_on_open: bool,
     pub(crate) guide_from_tray: bool,
     pub(crate) battery_alarms: HashMap<String, cm_core::controller_battery::LowBatteryAlarm>,
     pub clock: (u16, u16),
@@ -197,6 +196,7 @@ pub struct Console {
     pub(crate) volume: u8,
     /// Session menu panels: the selected row, the windows listed in "Janelas", the FPS shown.
     pub(crate) guide_row: usize,
+    pub(crate) windows_focused: bool,
     pub(crate) guide_windows: Vec<cm_platform::session_menu_win::SwitchWindow>,
     /// "Janelas": the live pictures of the windows (drawn by Windows over the tiles).
     pub(crate) live_thumbs: std::rc::Rc<std::cell::RefCell<cm_platform::live_thumbs::LiveThumbs>>,
@@ -269,10 +269,10 @@ impl Console {
         sounds.volume = config.sound_volume;
         Self {
             custom_editor: None, picking_app: false, running: None, return_to_pc_pending: false, toast: None, window: None, app_in_front: true, hardware,
-            config, paths, items, hidden_games: games, steam_icon, focus: 0, tab: 0, controller: None, batteries: Vec::new(), battery_alarms: HashMap::new(), guide_tour: None, tour_on_open: false, guide_from_tray: false, intro: None, intro_run: 0, wake: Default::default(), report_busy: false, tv_testing: false, helper_rows: Default::default(), shortcut_capture: None, pads: None, pending_whats_new: None, whats_new: None, clock: cm_platform::local_time(), now: unix_now(),
+            config, paths, items, hidden_games: games, steam_icon, focus: 0, tab: 0, controller: None, batteries: Vec::new(), battery_alarms: HashMap::new(), guide_tour: None, guide_from_tray: false, intro: None, intro_run: 0, wake: Default::default(), report_busy: false, tv_testing: false, helper_rows: Default::default(), shortcut_capture: None, pads: None, pending_whats_new: None, whats_new: None, clock: cm_platform::local_time(), now: unix_now(),
             welcome_target: None, welcome_scroll: Default::default(),
             view: View::Home, session, system, nav: Nav::default(),
-            game_opts, pinned, volume: 60, launch_task: None, guide_row: 0, guide_windows: Vec::new(), live_thumbs: Default::default(), session_vrr: None, session_fps: 0, session_hdr: None,
+            game_opts, pinned, volume: 60, launch_task: None, guide_row: 0, windows_focused: false, guide_windows: Vec::new(), live_thumbs: Default::default(), session_vrr: None, session_fps: 0, session_hdr: None,
             prev_focus: 0, prev_tab: 0, tab_anim: 0, tab_dir: 1., menu_anim: 0, exiting: None, exit_anim: 0, exit_task: None,
             fse_readiness: None, fse_probe: None, fse_launch_on_ready: false,
             vol_anim: 0, pane_anim: 0, pane_dir: 1., settings_selection_anim: 0, dropdown: None, dropdown_scroll: gpui::ScrollHandle::new(), dropdown_anim: 0, map_changed: None, map_anim: 0,
@@ -932,12 +932,12 @@ impl Console {
             slot = slot.child(block);
         }
         if focused { return slot.into_any_element(); }
-        match (self.view, self.exiting) {
-            (View::Moving, _) => slot.opacity(0.4).into_any_element(),
-            (View::CardMenu { .. }, _) => slot.with_animation(("dim", self.menu_anim * 256 + i), motion::out(motion::MENU_IN), |el, t| el.opacity(1. - 0.6 * t)).into_any_element(),
-            (View::Home, Some(View::CardMenu { .. })) => slot.with_animation(("undim", self.exit_anim * 256 + i), motion::out(motion::MENU_OUT), |el, t| el.opacity(0.4 + 0.6 * t)).into_any_element(),
-            _ => slot.into_any_element(),
+        // Keep the tile in the same element tree when the menu opens. Wrapping it in
+        // a new animation resets the child size animation and shifts the whole row.
+        if matches!(self.view, View::Moving | View::CardMenu { .. }) {
+            slot = slot.opacity(0.4);
         }
+        slot.into_any_element()
     }
 
     fn hints(&self, ui: &Ui, cx: &mut Context<Self>) -> Div {

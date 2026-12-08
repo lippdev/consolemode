@@ -1,6 +1,6 @@
 //! The first-run tour (1.7 ConsoleTour, texts adapted to 2.0): a card at the bottom that walks
 //! through the tabs; each step shows the tab it talks about. Runs once (config.tour_done) and
-//! again from Sistema → Sobre → "Ver o tour de novo".
+//! again from the welcome card.
 
 use cm_ui::{Glyph, Ui, color, motion};
 use gpui::{AnimationExt, Context, Div, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, div};
@@ -15,7 +15,7 @@ pub(crate) const STEPS: [(usize, &str, &str); 7] = [
     (1, "Sua sessão", "Na aba Sessão você escolhe a tela de jogo, quais telas apagam, resolução, HDR, áudio e FPS. Tudo volta ao que era quando a sessão acaba."),
     (0, "Durante o jogo", "Segure ☰ (Menu/Options) para abrir o menu da sessão por cima do jogo: janelas, tela e som, volume, FPS e encerrar a sessão."),
     (2, "Todas as configurações", "A aba Sistema reúne o resto: controles e atalhos, sons, aparência, inicialização, atualizações e idioma."),
-    (0, "Tudo pronto", "Confira a tela de jogo na aba Sessão e aperte Jogar. Para ver este tour de novo: Sistema → Sobre."),
+    (0, "Tudo pronto", "Confira a tela de jogo na aba Sessão e aperte Jogar."),
 ];
 
 impl Console {
