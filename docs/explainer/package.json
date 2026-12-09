@@ -6,13 +6,13 @@
   "license": "AGPL-3.0-only",
   "private": true,
   "dependencies": {
-    "@remotion/cli": "4.0.526",
+    "@remotion/cli": "4.0.549",
     "react": "19.2.3",
     "react-dom": "19.2.3",
-    "remotion": "4.0.526"
+    "remotion": "4.0.549"
   },
   "devDependencies": {
-    "@remotion/eslint-config-flat": "4.0.526",
+    "@remotion/eslint-config-flat": "4.0.549",
     "@types/react": "19.2.7",
     "@types/web": "0.0.166",
     "eslint": "9.19.0",
