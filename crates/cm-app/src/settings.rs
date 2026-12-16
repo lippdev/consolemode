@@ -44,7 +44,7 @@ pub const INTRO_SOUND_ROW: &str = "Som da abertura";
 pub const INTRO_PREVIEW_ROW: &str = "Ver a abertura";
 pub const SHOW_STEAM_GAMES: &str = "Mostrar jogos da Steam na Início";
 
-/// Atualizações: look for a newer alpha when the app opens (config `check_updates`).
+/// Atualizações: look for a newer beta when the app opens (config `check_updates`).
 /// Hide the desktop icons during the session (1.7.1 #210).
 pub const HIDE_ICONS_ROW: &str = "Esconder os ícones da área de trabalho na sessão";
 pub const CHECK_AT_START: &str = "Procurar atualizações ao abrir";
@@ -162,15 +162,15 @@ pub fn system() -> Vec<Category> {
             Section { title: "Inicialização", rows: vec![
                 r("Iniciar com o Windows", "", Value::Toggle(false)),
                 r("Começar na bandeja", "Pronto para o atalho do controle.", Value::Toggle(false)),
-                r("Registrar links consolemode2alpha", "Permite abrir e controlar esta alpha por links.", Value::Toggle(false)),
+                r("Registrar links consolemode2alpha", "Permite abrir e controlar esta beta por links.", Value::Toggle(false)),
             ]},
         ].into_iter().chain(crate::gaming_home::ENABLED.then(gaming_home_settings::section)).collect() },
-        Category { icon: glyph::SYSTEM_UPDATE, title: "Atualizações", desc: "Versão instalada e canal alpha da 2.0.", sections: vec![
+        Category { icon: glyph::SYSTEM_UPDATE, title: "Atualizações", desc: "Versão instalada e canal beta da 2.0.", sections: vec![
             Section { title: "Software", rows: vec![
                 r("Versão", "", Value::Link(Some(env!("CARGO_PKG_VERSION")))),
-                r("Canal", "", choice(&["Alpha"])),
+                r("Canal", "", choice(&["Beta"])),
                 r("Procurar atualização", "Só olha o GitHub quando você pede, e uma vez ao abrir o app se a opção abaixo estiver ligada.", Value::Link(None)),
-                r(CHECK_AT_START, "Avisa se existir uma versão alpha mais nova. Não instala nada sozinho.", Value::Toggle(true)),
+                r(CHECK_AT_START, "Avisa se existir uma versão beta mais nova. Não instala nada sozinho.", Value::Toggle(true)),
             ]},
         ]},
         Category { icon: glyph::TRANSLATE, title: "Idioma", desc: "Idioma da interface.", sections: vec![

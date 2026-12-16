@@ -100,6 +100,7 @@ pub struct Saved {
     pub page_url: String,
 }
 
+pub const BETA_WELCOME: &str = "2.0.0-beta.1";
 pub const FILE: &str = "whatsnew.json";
 
 /// What to show once after an update.
@@ -118,7 +119,7 @@ pub fn release_url(repository: &str, version: &str) -> String { format!("https:/
 /// `last_run` empty is a first run (or a config from before this existed): nothing to announce, just
 /// record the version. A version that is not newer than the last one (a downgrade) announces nothing.
 pub fn decide(last_run: &str, current: &str, saved: Option<&Saved>, language: &str, repository: &str) -> (Option<Notice>, String) {
-    if last_run.is_empty() || last_run == current { return (None, current.to_string()); }
+    if (last_run.is_empty() && current != BETA_WELCOME) || last_run == current { return (None, current.to_string()); }
     let newer = match (Version::parse(last_run), Version::parse(current)) { (Ok(a), Ok(b)) => b > a, _ => true };
     if !newer { return (None, current.to_string()); }
     let mine = saved.filter(|s| s.version == current);
@@ -133,6 +134,14 @@ pub fn decide(last_run: &str, current: &str, saved: Option<&Saved>, language: &s
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn beta_welcomes_new_and_upgrading_users_once() {
+        for previous in ["", "1.7.1", "2.0.0-alpha.2"] {
+            assert!(decide(previous, BETA_WELCOME, None, "pt-BR", "test").0.is_some());
+        }
+        assert!(decide(BETA_WELCOME, BETA_WELCOME, None, "pt-BR", "test").0.is_none());
+    }
 
     const BILINGUAL: &str = "## Português (Brasil)\n\n### Novidades\n- **Escolha** do idioma no instalador.\n\n### Arquivos para baixar\n- Instalador\n\n---\n\n## English (US)\n\n### What's new\n- **Language** choice in the installer.\n\n### Downloads\n- Installer";
     const LEGACY_PT: &str = "### Novidades\n- Interface em inglês (Estados Unidos).\n\n## Arquivos para baixar\n- Instalador";

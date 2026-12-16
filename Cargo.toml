@@ -1,11 +1,11 @@
-# Console Mode 2 Alpha (Rust + GPUI). The 1.x C# app in src/ is not part of this workspace.
+# Console Mode 2.0 Beta (Rust + GPUI). The 1.x C# app in src/ is not part of this workspace.
 [workspace]
 resolver = "3"
 members = ["crates/*"]
 exclude = ["spikes", "vendor"]
 
 [workspace.package]
-version = "2.0.0-alpha.2"
+version = "2.0.0-beta.1"
 edition = "2024"
 publish = false
 license = "AGPL-3.0-only"

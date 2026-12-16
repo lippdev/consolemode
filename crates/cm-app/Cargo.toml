@@ -1,6 +1,6 @@
 [package]
 name = "cm-app"
-description = "Console Mode 2 Alpha"
+description = "Console Mode 2.0 Beta"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

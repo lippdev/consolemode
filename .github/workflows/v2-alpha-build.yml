@@ -1,4 +1,4 @@
-name: Console Mode 2 Alpha Build
+name: Console Mode 2 Beta Build
 
 on:
   push:
@@ -33,7 +33,7 @@ jobs:
       - name: Test Rust workspace
         run: cargo test --workspace --release --locked
 
-      - name: Verify installer alongside stable 1.7.1
+      - name: Verify upgrades from Alpha 2 and stable 1.7.1
         shell: powershell
         run: .\build\Test-ConsoleMode2Installer.ps1
 
@@ -44,6 +44,8 @@ jobs:
         with:
           name: ConsoleMode2Alpha-Windows-x64-${{ github.sha }}
           path: |
+            dist/v2/ConsoleMode-Setup-x64.exe
+            dist/v2/ConsoleMode-Setup-x64.exe.sha256
             dist/v2/ConsoleMode2Alpha-Setup-x64.exe
             dist/v2/ConsoleMode2Alpha-Setup-x64.exe.sha256
           if-no-files-found: error

@@ -4,6 +4,8 @@ Notas em português do Brasil; a versão em inglês (Estados Unidos) fica em `CH
 
 ## [Unreleased]
 
+- A Beta 1 da 2.0 substitui a 1.7.1 instalada ao aceitar a atualização antecipada e apresenta as novidades na primeira abertura. A atualização da Alpha 2 mantém a instalação separada.
+
 - No menu da sessão, A em Janelas entra nas miniaturas. O direcional escolhe a janela, A alterna para ela, X pede para fechar e B volta à barra.
 
 - A alpha 2.0 estabiliza a fileira ao abrir as opções de um card, abre Licenças no Bloco de Notas e remove os dois atalhos de tour em Sobre. Os sons de navegação tocam somente com o controle.

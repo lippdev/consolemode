@@ -63,6 +63,7 @@ impl Console {
             Pad::B | Pad::Menu => { self.whats_new = None; self.sounds.play(Sound::Back); }
             _ => {}
         }
+        if self.whats_new.is_none() && !self.config.tour_done { self.start_tour(cx); }
         cx.notify();
         true
     }
@@ -73,13 +74,15 @@ impl Console {
             ui.hint(glyph, t(label), None).id(id).cursor_pointer().px(ui.u(14.)).py(ui.u(8.)).rounded_full().hover(|s| s.bg(color::white(0.1)))
                 .on_click(cx.listener(move |this, _, _, cx| { this.whats_new_press(p, cx); }))
         };
-        let body = match &notice.line { Some(l) => l.clone(), None => t(n("Veja o que mudou nas notas desta versão.")).to_string() };
+        let welcome = CURRENT == release_notes::BETA_WELCOME;
+        let title = if welcome { t(n("Boas-vindas ao Console Mode 2.0 Beta!")).to_string() } else { tf("Atualizado para a versão {0}", &[&notice.version]) };
+        let body = if welcome { t(n("Recriamos o app em Rust com uma nova interface para controle. No Início, você pode mostrar jogos recentes da Steam. Em Sessão, escolha tela, HDR e áudio. Durante o jogo, segure Menu ou Options para ajustar o volume, trocar de janela ou fechá-la. Obrigado por testar a beta!")).to_string() } else { match &notice.line { Some(l) => l.clone(), None => t(n("Veja o que mudou nas notas desta versão.")).to_string() } };
         let buttons = div().flex().items_center().gap(ui.u(18.)).text_size(ui.u(20.))
             .child(btn("wn-close", Glyph::Text("B"), n("Fechar"), Pad::B, cx))
             .child(btn("wn-open", Glyph::Text("A"), n("Ver as novidades"), Pad::A, cx));
         let w = 860.;
         let card = div().w(ui.u(w)).px(ui.u(36.)).py(ui.u(28.)).rounded(ui.u(18.)).bg(color::panel()).border(ui.u(1.)).border_color(color::white(0.1)).shadow(ui.raised(ui.lift_lg(), 0.14))
-            .child(div().text_size(ui.u(32.)).font_family(cm_ui::FONT).font_weight(FontWeight::BOLD).mb(ui.u(10.)).child(SharedString::from(tf("Atualizado para a versão {0}", &[&notice.version]))))
+            .child(div().text_size(ui.u(32.)).font_family(cm_ui::FONT).font_weight(FontWeight::BOLD).mb(ui.u(10.)).child(SharedString::from(title)))
             .child(div().text_size(ui.u(23.)).line_height(ui.u(34.)).text_color(color::mute()).mb(ui.u(22.)).child(SharedString::from(body)))
             .child(div().flex().justify_end().child(buttons));
         let (ui2, d) = (*ui, motion::dist(14.));

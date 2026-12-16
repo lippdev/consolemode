@@ -14,6 +14,9 @@ use sha2::{Digest, Sha256};
 pub const REPOSITORY: &str = "lippdev/consolemode";
 /// The installer of every alpha; the checksum is `<SETUP_ASSET>.sha256`.
 pub const SETUP_ASSET: &str = "ConsoleMode2Alpha-Setup-x64.exe";
+pub fn setup_asset(primary: bool) -> &'static str {
+    if primary { "ConsoleMode-Setup-x64.exe" } else { SETUP_ASSET }
+}
 pub const CHECKSUM_ASSET: &str = "ConsoleMode2Alpha-Setup-x64.exe.sha256";
 /// Only this major version is ever offered.
 pub const MAJOR: u64 = 2;
@@ -46,6 +49,12 @@ pub fn parse_tag(tag: &str) -> Option<Version> {
 
 /// The newest alpha above `current` in a GitHub "list releases" response, or None when up to date.
 pub fn pick(releases_json: &str, current: &str) -> Result<Option<Update>, String> {
+    pick_for(releases_json, current, crate::control::primary_install())
+}
+
+fn pick_for(releases_json: &str, current: &str, primary: bool) -> Result<Option<Update>, String> {
+    let setup_name = setup_asset(primary);
+    let checksum_name = format!("{setup_name}.sha256");
     let current = Version::parse(current).map_err(|e| format!("versão atual inválida '{current}': {e}"))?;
     let list: Value = serde_json::from_str(releases_json).map_err(|e| format!("resposta do GitHub ilegível: {e}"))?;
     let list = list.as_array().ok_or("resposta do GitHub inesperada")?;
@@ -56,8 +65,8 @@ pub fn pick(releases_json: &str, current: &str) -> Result<Option<Update>, String
         if !r.get("prerelease").and_then(Value::as_bool).unwrap_or(false) { continue; }
         let Some(version) = parse_tag(text("tag_name")) else { continue };
         if version <= current || best.as_ref().is_some_and(|(b, _)| version <= *b) { continue; }
-        let Some((setup, digest)) = asset(r, SETUP_ASSET) else { continue };
-        let Some((checksum, _)) = asset(r, CHECKSUM_ASSET) else { continue };
+        let Some((setup, digest)) = asset(r, setup_name) else { continue };
+        let Some((checksum, _)) = asset(r, &checksum_name) else { continue };
         let page = if text("html_url").is_empty() { format!("https://github.com/{REPOSITORY}/releases") } else { text("html_url").to_string() };
         best = Some((version.clone(), Update {
             version: version.to_string(), tag: text("tag_name").to_string(), notes: text("body").to_string(), page_url: page,
@@ -80,12 +89,13 @@ fn asset(release: &Value, name: &str) -> Option<(String, Option<String>)> {
 /// The hash a download must have: from the `.sha256` file (`<hex>  <name>`, `sha256sum` style, or just
 /// `<hex>`), and equal to GitHub's own digest when GitHub published one. Lowercase hex.
 pub fn expected_hash(checksum_file: &str, github_digest: Option<&str>) -> Result<String, String> {
+    let setup_name = setup_asset(crate::control::primary_install());
     let line = checksum_file.lines().map(str::trim).find(|l| !l.is_empty()).ok_or("arquivo .sha256 vazio")?;
     let mut parts = line.split_whitespace();
     let hash = parts.next().unwrap_or("").to_ascii_lowercase();
     if !is_sha256_hex(&hash) { return Err("arquivo .sha256 inválido".into()); }
     if let Some(name) = parts.next() {
-        if name.trim_start_matches('*') != SETUP_ASSET { return Err("o .sha256 é de outro arquivo".into()); }
+        if name.trim_start_matches('*') != setup_name { return Err("o .sha256 é de outro arquivo".into()); }
     }
     if let Some(d) = github_digest {
         let theirs = d.strip_prefix("sha256:").unwrap_or("").to_ascii_lowercase();
@@ -121,6 +131,17 @@ mod tests {
         format!(r#"{{"tag_name":"{tag}","prerelease":{prerelease},"draft":{draft},"html_url":"https://github.com/lippdev/consolemode/releases/tag/{tag}","body":"notes","assets":[{}]}}"#, assets.join(","))
     }
     fn list(rs: &[String]) -> String { format!("[{}]", rs.join(",")) }
+
+    #[test]
+    fn beta_updates_keep_the_installation_identity() {
+        let alpha = release("v2.0.0-beta.1", true, false, true);
+        let primary = alpha.replace("ConsoleMode2Alpha-", "ConsoleMode-");
+        for (release, is_primary) in [(alpha, false), (primary, true)] {
+            let json = list(&[release]);
+            assert!(pick_for(&json, "2.0.0-alpha.2", is_primary).unwrap().is_some());
+            assert!(pick_for(&json, "2.0.0-alpha.2", !is_primary).unwrap().is_none());
+        }
+    }
 
     #[test]
     fn offers_a_newer_alpha() {

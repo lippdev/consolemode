@@ -40,7 +40,7 @@ impl Console {
         // Windows' editors want CRLF
         if let Err(e) = std::fs::write(&path, text.replace('\n', "\r\n")) { crate::startup_log(&format!("relatório: não foi possível salvar: {e}")); }
         let body = format!("{environment}\n\n{}\n\n\n{}\n", t("O que aconteceu:"), t("Cole aqui o relatório de diagnóstico (ele já está na área de transferência):"));
-        let url = diag::issue_url(REPOSITORY, "[2.0 Alpha] ", &body);
+        let url = diag::issue_url(REPOSITORY, "[2.0 Beta] ", &body);
         // tests: CM2_NO_OPEN keeps the browser closed
         if std::env::var_os("CM2_NO_OPEN").is_some() { crate::startup_log(&format!("relatório: página da issue não aberta (teste): {} caracteres", url.len())); } else { cm_platform::launch::open(&url); }
         crate::startup_log(&format!("relatório: copiado e salvo em {}", path.display()));
@@ -54,7 +54,7 @@ fn gather(config: &Config, data_dir: &Path, batteries: &[BatteryReading], pads: 
     let version = env!("CARGO_PKG_VERSION");
     let windows = cm_platform::describe_windows();
     let report = Report {
-        system: Some(SystemInfo { app_version: version.into(), channel: "alpha".into(), windows: windows.clone(), runtime: format!("Rust {}", std::env::consts::ARCH), language: language.into() }),
+        system: Some(SystemInfo { app_version: version.into(), channel: "beta".into(), windows: windows.clone(), runtime: format!("Rust {}", std::env::consts::ARCH), language: language.into() }),
         displays: cm_platform::displays::list_displays().ok().map(|list| list.iter()
             // screens Windows only remembers (no source) are noise, unless they are the ones Console Mode uses
             .filter(|d| d.active || !d.gdi_name.is_empty() || d.stable_id.eq_ignore_ascii_case(&config.focus_monitor) || config.hide_monitors.iter().any(|h| h.eq_ignore_ascii_case(&d.stable_id)))
@@ -91,7 +91,7 @@ fn gather(config: &Config, data_dir: &Path, batteries: &[BatteryReading], pads: 
         launches: Some(config.fullscreen_mode.clone()),
         log: read_log(data_dir),
     };
-    let environment = diag::environment(version, "alpha", &windows, std::env::consts::ARCH, language);
+    let environment = diag::environment(version, "beta", &windows, std::env::consts::ARCH, language);
     (diag::format(&report), environment)
 }
 

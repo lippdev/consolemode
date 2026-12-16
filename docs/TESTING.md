@@ -1175,3 +1175,10 @@ Pré-condições: TV Google TV / Android TV na mesma rede, com **Depuração USB
 - [ ] Depois de ~30 s sem som, o próximo som de navegação ainda toca (a saída é reaberta na hora)
 - [ ] Controle: o primeiro botão depois de uma pausa responde rápido; segurar e navegar continua imediato
 - [ ] Bandeja e `consolemode2alpha://` respondem (podem levar até ¼ s)
+
+## Console Mode 2.0 Beta 1 no Windows x64
+
+- [ ] Ativar pré-lançamentos na 1.7.1 instalada, aceitar a beta e conferir se há uma única instalação, com os atalhos e a inicialização anteriores.
+- [ ] Conferir o idioma, as telas e o áudio importados. Fechar as boas-vindas, reabrir e conferir que a mensagem só apareceu uma vez.
+- [ ] Atualizar a Alpha 2 separada e conferir o perfil da 2.0 e a instalação estável intacta.
+- [ ] Testar TV via HDMI com HDR, controle físico, menu da sessão e restauração de tela e som ao sair.

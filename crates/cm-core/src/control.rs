@@ -4,7 +4,13 @@ use serde_json::{Value, json};
 pub const MUTEX: &str = r"Local\ConsoleMode2Alpha.Instance";
 pub const PIPE: &str = r"\\.\pipe\ConsoleMode2Alpha.Control";
 pub const SCHEME: &str = "consolemode2alpha";
-pub const RUN_VALUE: &str = "ConsoleMode2Alpha";
+/// The original installer keeps the 1.x filename, shortcuts and Run value.
+pub fn primary_install() -> bool {
+    std::env::current_exe().ok().and_then(|p| p.file_name()?.to_str().map(|s| s.eq_ignore_ascii_case("ConsoleMode.exe"))).unwrap_or(false)
+}
+pub fn run_value() -> &'static str {
+    if primary_install() { "ConsoleMode" } else { "ConsoleMode2Alpha" }
+}
 pub const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 pub const CLASS_KEY: &str = r"Software\Classes\consolemode2alpha";
 
@@ -48,7 +54,7 @@ pub fn parse_request(line: &str) -> Option<Command> {
 }
 pub fn parse_uri(s: &str) -> Option<Command> {
     let (scheme, rest) = s.split_once(':')?;
-    if !scheme.eq_ignore_ascii_case(SCHEME) {
+    if !scheme.eq_ignore_ascii_case(SCHEME) && !scheme.eq_ignore_ascii_case("consolemode") {
         return None;
     }
     let action = rest.trim_start_matches('/').split(['/', '?', '#']).next()?;
@@ -110,8 +116,9 @@ mod tests {
         }
     }
     #[test]
-    fn links_are_alpha_only() {
+    fn legacy_and_alpha_links_work() {
         for uri in [
+            "consolemode://start",
             "consolemode2alpha://START/",
             "CONSOLEMODE2ALPHA:start?x=1",
             "consolemode2alpha:///start#x",
@@ -119,7 +126,7 @@ mod tests {
             assert_eq!(parse_uri(uri), Some(Command::Start));
         }
         for uri in [
-            "consolemode://start",
+            "consolemode://exit",
             "consolemode2alpha://status",
             "consolemode2alpha://exit",
             "consolemode2alpha://bad",
@@ -141,7 +148,7 @@ mod tests {
         for bad in ["", "a\"b", "a\0b", "a\nb"] {
             assert!(quoted_exe(bad).is_err());
         }
-        assert_ne!(RUN_VALUE, "ConsoleMode");
+        assert_ne!(run_value(), "ConsoleMode");
         assert_ne!(CLASS_KEY, r"Software\Classes\consolemode");
     }
     #[test]

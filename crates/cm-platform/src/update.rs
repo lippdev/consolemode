@@ -5,7 +5,7 @@
 use std::{os::windows::process::CommandExt, path::{Path, PathBuf}, process::Command};
 
 pub use cm_core::update::Update;
-use cm_core::update::{self, INSTALLER_ARGS, SETUP_ASSET};
+use cm_core::update::{self, INSTALLER_ARGS};
 
 const MAX_LIST: usize = 4 << 20;
 const MAX_CHECKSUM: usize = 4 << 10;
@@ -31,8 +31,9 @@ pub fn download(u: &Update, current: &str, progress: &mut dyn FnMut(f32)) -> Res
     let dir = std::env::temp_dir().join("ConsoleMode2Update");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).map_err(|e| format!("pasta temporária: {e}"))?;
-    let part = dir.join(format!("{SETUP_ASSET}.part"));
-    let file = dir.join(SETUP_ASSET);
+    let setup = update::setup_asset(cm_core::control::primary_install());
+    let part = dir.join(format!("{setup}.part"));
+    let file = dir.join(setup);
     let result = crate::http::download(&u.setup_url, &ua, &part, MAX_SETUP, &mut |done, total| {
         if let Some(t) = total.filter(|t| *t > 0) { progress((done as f64 / t as f64) as f32); }
     });

@@ -1,8 +1,4 @@
-﻿; Console Mode 2 Alpha: per-user installer (no admin). A separate product from Console Mode 1.x:
-; its own AppId, folder, Start menu entry and uninstall entry. It never touches 1.x's install, its
-; Run value, the consolemode:// link or %LOCALAPPDATA%\ConsoleMode. Built by build\Publish-ConsoleMode2.ps1:
-;   ISCC /DAppVersion=2.0.0-alpha.1 /DNumericVersion=2.0.0.0 /DSourceDir=<dir with ConsoleMode2.exe> /DOutputDir=<dist\v2> /DArch=x64 ConsoleMode2.iss
-
+; Primary updates 1.x in place. /DAlphaUpgrade preserves the separate preview installation.
 #ifndef AppVersion
   #define AppVersion "0.0.0"
 #endif
@@ -19,12 +15,25 @@
   #define Arch "x64"
 #endif
 
-#define AppName "Console Mode 2 Alpha"
-#define AppExe "ConsoleMode2.exe"
+#define AppName "Console Mode 2.0 Beta"
+#ifdef AlphaUpgrade
+  #define AppExe "ConsoleMode2.exe"
+  #define RunName "ConsoleMode2Alpha"
+  #define SetupName "ConsoleMode2Alpha-Setup-"
+  #define InstallName "Console Mode 2.0 Beta"
+#else
+  #define AppExe "ConsoleMode.exe"
+  #define RunName "ConsoleMode"
+  #define SetupName "ConsoleMode-Setup-"
+  #define InstallName "Console Mode"
+#endif
 
 [Setup]
-; Keep this AppId forever: it is how updates find the existing 2.0 install. It is NOT the 1.x one.
+#ifdef AlphaUpgrade
 AppId={{388223BE-BE29-42B4-AC17-4394D1A5F7FF}
+#else
+AppId={{6C1C3E8B-4F0E-4E0B-9C62-3A7E1D0C5B21}
+#endif
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
@@ -35,7 +44,7 @@ AppUpdatesURL=https://github.com/lippdev/consolemode/releases
 VersionInfoVersion={#NumericVersion}
 VersionInfoProductName={#AppName}
 VersionInfoDescription={#AppName} Setup
-DefaultDirName={localappdata}\Programs\{#AppName}
+DefaultDirName={localappdata}\Programs\{#InstallName}
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
 DisableDirPage=auto
@@ -44,7 +53,7 @@ MinVersion=10.0
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir={#OutputDir}
-OutputBaseFilename=ConsoleMode2Alpha-Setup-{#Arch}
+OutputBaseFilename={#SetupName}{#Arch}
 SetupIconFile=..\crates\cm-app\assets\ConsoleMode2.ico
 UninstallDisplayIcon={app}\{#AppExe}
 UninstallDisplayName={#AppName}
@@ -70,21 +79,21 @@ Name: "fr"; MessagesFile: "compiler:Languages\French.isl"
 Name: "ru"; MessagesFile: "compiler:Languages\Russian.isl"
 
 [CustomMessages]
-ptbr.LaunchApp=Abrir o Console Mode 2 Alpha
-en.LaunchApp=Open Console Mode 2 Alpha
-es.LaunchApp=Abrir Console Mode 2 Alpha
-de.LaunchApp=Console Mode 2 Alpha öffnen
-fr.LaunchApp=Ouvrir Console Mode 2 Alpha
-ru.LaunchApp=Открыть Console Mode 2 Alpha
-ptbr.RemoveHomeFirst=Remova primeiro o registro da Home do Modo Xbox em Ajustes do Console Mode 2 Alpha.
-en.RemoveHomeFirst=Remove the Xbox Mode Home registration in Console Mode 2 Alpha Settings before uninstalling.
-es.RemoveHomeFirst=Elimina el registro de la pantalla de inicio del modo Xbox en los ajustes de Console Mode 2 Alpha antes de desinstalar.
-de.RemoveHomeFirst=Entferne vor der Deinstallation die Registrierung als Xbox-Modus-Start-App in den Einstellungen von Console Mode 2 Alpha.
-fr.RemoveHomeFirst=Supprimez l’inscription de l’application d’accueil du mode Xbox dans les paramètres de Console Mode 2 Alpha avant de désinstaller.
-ru.RemoveHomeFirst=Перед удалением отключите регистрацию домашнего приложения режима Xbox в настройках Console Mode 2 Alpha.
+ptbr.LaunchApp=Abrir o Console Mode 2.0 Beta
+en.LaunchApp=Open Console Mode 2.0 Beta
+es.LaunchApp=Abrir Console Mode 2.0 Beta
+de.LaunchApp=Console Mode 2.0 Beta öffnen
+fr.LaunchApp=Ouvrir Console Mode 2.0 Beta
+ru.LaunchApp=Открыть Console Mode 2.0 Beta
+ptbr.RemoveHomeFirst=Remova primeiro o registro da Home do Modo Xbox em Ajustes do Console Mode 2.0 Beta.
+en.RemoveHomeFirst=Remove the Xbox Mode Home registration in Console Mode 2.0 Beta Settings before uninstalling.
+es.RemoveHomeFirst=Elimina el registro de la pantalla de inicio del modo Xbox en los ajustes de Console Mode 2.0 Beta antes de desinstalar.
+de.RemoveHomeFirst=Entferne vor der Deinstallation die Registrierung als Xbox-Modus-Start-App in den Einstellungen von Console Mode 2.0 Beta.
+fr.RemoveHomeFirst=Supprimez l’inscription de l’application d’accueil du mode Xbox dans les paramètres de Console Mode 2.0 Beta avant de désinstaller.
+ru.RemoveHomeFirst=Перед удалением отключите регистрацию домашнего приложения режима Xbox в настройках Console Mode 2.0 Beta.
 
 [Files]
-Source: "{#SourceDir}\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SourceDir}\ConsoleMode2.exe"; DestName: "{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\ConsoleMode2Home.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\AppxManifest.xml"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\ConsoleMode2Home.Dev.sccd"; DestDir: "{app}"; Flags: ignoreversion
@@ -94,16 +103,26 @@ Source: "..\crates\cm-ui\assets\fonts\SourceSans3-OFL.txt"; DestDir: "{app}"; Fl
 Source: "..\crates\cm-ui\assets\fonts\PlusJakartaSans-OFL.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 
-[Icons]
-; Its own Start menu entry; 1.x keeps "Console Mode".
-Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"
+#ifdef AlphaUpgrade
+[InstallDelete]
+Type: files; Name: "{autoprograms}\Console Mode 2 Alpha.lnk"
+#else
+[Registry]
+Root: HKCU; Subkey: "Software\Classes\consolemode"; ValueType: string; ValueData: "URL:Console Mode"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\consolemode"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\consolemode\DefaultIcon"; ValueType: string; ValueData: """{app}\{#AppExe}"",0"
+Root: HKCU; Subkey: "Software\Classes\consolemode\shell\open\command"; ValueType: string; ValueData: """{app}\{#AppExe}"" ""%1"""
+#endif
+[Registry]
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "{#RunName}"; Flags: uninsdeletevalue
 
-; No [Registry] on purpose: no consolemode:// link, no Run entry, nothing under Software\ConsoleMode.
+[Icons]
+Name: "{autoprograms}\{#InstallName}"; Filename: "{app}\{#AppExe}"
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchApp}"; Flags: nowait postinstall skipifsilent
 ; In-app updates install with /SILENT: bring the app back afterwards.
-Filename: "{app}\{#AppExe}"; Flags: nowait; Check: WizardSilent
+Filename: "{app}\{#AppExe}"; Parameters: "--show"; Flags: nowait; Check: WizardSilent
 
 ; User data in %LOCALAPPDATA%\ConsoleMode2 (config, screen backup) is kept on uninstall on purpose.
 

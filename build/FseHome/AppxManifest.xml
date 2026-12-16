@@ -9,7 +9,7 @@
     <Identity Name="lippdev.ConsoleMode2Alpha.Home" Publisher="CN=lippdev"
         Version="2.0.0.0" ProcessorArchitecture="x64" />
     <Properties>
-        <DisplayName>Console Mode 2 Alpha</DisplayName>
+        <DisplayName>Console Mode 2.0 Beta</DisplayName>
         <PublisherDisplayName>lippdev</PublisherDisplayName>
         <Logo>FseAssets\StoreLogo.png</Logo>
         <uap10:AllowExternalContent>true</uap10:AllowExternalContent>
@@ -23,13 +23,13 @@
     <Applications>
         <Application Id="Home" Executable="ConsoleMode2Home.exe" uap10:RuntimeBehavior="win32App"
             uap10:TrustLevel="mediumIL" uap10:Parameters="--gaming-home">
-            <uap:VisualElements DisplayName="Console Mode 2 Alpha" Description="Console Mode 2 Alpha"
+            <uap:VisualElements DisplayName="Console Mode 2.0 Beta" Description="Console Mode 2.0 Beta"
                 BackgroundColor="transparent" Square150x150Logo="FseAssets\Square150x150Logo.png"
                 Square44x44Logo="FseAssets\Square44x44Logo.png" />
             <Extensions>
                 <uap3:Extension Category="windows.appExtension">
-                    <uap3:AppExtension Name="windows.gamingApp" Id="Home" DisplayName="Console Mode 2 Alpha"
-                        Description="Console Mode 2 Alpha" />
+                    <uap3:AppExtension Name="windows.gamingApp" Id="Home" DisplayName="Console Mode 2.0 Beta"
+                        Description="Console Mode 2.0 Beta" />
                 </uap3:Extension>
             </Extensions>
         </Application>

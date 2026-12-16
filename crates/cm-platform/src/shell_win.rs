@@ -261,6 +261,13 @@ impl Drop for Pipe {
     }
 }
 
+pub fn startup_enabled() -> bool {
+    use winreg::{RegKey, enums::*};
+    RegKey::predef(HKEY_CURRENT_USER).open_subkey(control::RUN_KEY)
+        .and_then(|key| key.get_value::<String, _>(control::run_value()))
+        .is_ok_and(|cmd| !cmd.is_empty())
+}
+
 pub fn set_startup(enabled: bool) -> Result<(), String> {
     use winreg::{RegKey, enums::*};
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
@@ -269,10 +276,10 @@ pub fn set_startup(enabled: bool) -> Result<(), String> {
         .create_subkey(control::RUN_KEY)
         .map_err(|e| e.to_string())?;
     if enabled {
-        key.set_value(control::RUN_VALUE, &cmd)
+        key.set_value(control::run_value(), &cmd)
             .map_err(|e| e.to_string())
     } else {
-        match key.delete_value(control::RUN_VALUE) {
+        match key.delete_value(control::run_value()) {
             Ok(()) => Ok(()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
             Err(e) => Err(e.to_string()),
@@ -295,7 +302,7 @@ pub fn set_protocol(enabled: bool) -> Result<(), String> {
         .create_subkey(control::CLASS_KEY)
         .map_err(|e| e.to_string())?;
     (|| -> std::io::Result<()> {
-        key.set_value("", &"URL:Console Mode 2 Alpha")?;
+        key.set_value("", &"URL:Console Mode 2.0 Beta")?;
         key.set_value("URL Protocol", &"")?;
         key.create_subkey("DefaultIcon")?.0.set_value(
             "",
@@ -466,7 +473,7 @@ impl Tray {
             let Ok(h) = CreateWindowExW(
                 WINDOW_EX_STYLE::default(),
                 class,
-                w!("Console Mode 2 Alpha"),
+                w!("Console Mode 2.0 Beta"),
                 WINDOW_STYLE::default(),
                 0,
                 0,
@@ -493,7 +500,7 @@ impl Tray {
             for (d, s) in data
                 .szTip
                 .iter_mut()
-                .zip("Console Mode 2 Alpha".encode_utf16())
+                .zip("Console Mode 2.0 Beta".encode_utf16())
             {
                 *d = s;
             }

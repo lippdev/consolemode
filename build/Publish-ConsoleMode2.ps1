@@ -1,5 +1,5 @@
 #Requires -Version 5.1
-# Gera o Console Mode 2 Alpha (Rust + GPUI), separado da 1.7:
+# Gera o Console Mode 2.0 Beta (Rust + GPUI):
 #   dist\v2\ConsoleMode2.exe                       exe de release (icone e versao embutidos)
 #   dist\v2\ConsoleMode2Alpha-Setup-x64.exe        instalador por usuario (Inno Setup)
 #   dist\v2\ConsoleMode2Alpha-Setup-x64.exe.sha256 SHA-256 do instalador (o que o app confere ao atualizar)
@@ -16,7 +16,7 @@ param(
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 $distDir = if ($OutputDirectory) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory) } else { Join-Path $root "dist\v2" }
-$setupName = "ConsoleMode2Alpha-Setup-x64.exe"
+
 
 if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) { throw "cargo nao encontrado. Instale o Rust (rustup)." }
 
@@ -26,7 +26,7 @@ if ($cargoToml -notmatch '(?ms)\[workspace\.package\].*?^\s*version\s*=\s*"([^"]
 $version = $Matches[1]
 if ($version -notmatch '^2\.(\d+)\.(\d+)(-[0-9A-Za-z.\-]+)?$') { throw "Versao invalida para a 2.0: '$version' (use 2.x.y ou 2.x.y-alpha.N)" }
 $numericVersion = "2.$($Matches[1]).$($Matches[2]).0"
-Write-Host "Console Mode 2 Alpha $version"
+Write-Host "Console Mode 2.0 Beta $version"
 
 # SDL3 is built from source (static): it needs CMake. Visual Studio ships one.
 if (-not (Get-Command cmake -ErrorAction SilentlyContinue)) {
@@ -80,13 +80,17 @@ if ($Target -in "All", "Installer") {
         Write-Warning $msg
     }
     else {
-        & $iscc "/Q" "/DAppVersion=$version" "/DNumericVersion=$numericVersion" "/DSourceDir=$distDir" "/DOutputDir=$distDir" "/DArch=x64" (Join-Path $PSScriptRoot "ConsoleMode2.iss")
-        if ($LASTEXITCODE -ne 0) { throw "ISCC falhou" }
-        $setup = Join-Path $distDir $setupName
-        $hash = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash.ToLowerInvariant()
-        # sha256sum format ("<hash>  <name>"), LF, no BOM
-        [System.IO.File]::WriteAllText("$setup.sha256", "$hash  $setupName`n", [System.Text.UTF8Encoding]::new($false))
-        Write-Host "OK: $setup"
-        Write-Host "OK: $setup.sha256 ($hash)"
+        foreach ($setupName in 'ConsoleMode-Setup-x64.exe', 'ConsoleMode2Alpha-Setup-x64.exe') {
+            $defines = @()
+            if ($setupName -like 'ConsoleMode2Alpha-*') { $defines += '/DAlphaUpgrade' }
+            & $iscc @defines "/Q" "/DAppVersion=$version" "/DNumericVersion=$numericVersion" "/DSourceDir=$distDir" "/DOutputDir=$distDir" "/DArch=x64" (Join-Path $PSScriptRoot "ConsoleMode2.iss")
+            if ($LASTEXITCODE -ne 0) { throw "ISCC falhou" }
+            $setup = Join-Path $distDir $setupName
+            $hash = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash.ToLowerInvariant()
+            # sha256sum format ("<hash>  <name>"), LF, no BOM
+            [System.IO.File]::WriteAllText("$setup.sha256", "$hash  $setupName`n", [System.Text.UTF8Encoding]::new($false))
+            Write-Host "OK: $setup"
+            Write-Host "OK: $setup.sha256 ($hash)"
+        }
     }
 }

@@ -1,4 +1,4 @@
-//! Console Mode 2 Alpha.
+//! Console Mode 2.0 Beta.
 //!
 //! Lives next to Console Mode 1.x without touching it: no consolemode:// link, no pipe, no mutex
 //! or startup entry of 1.x (docs/v2/PLANO.md).
@@ -87,10 +87,13 @@ fn main() {
             let d = std::path::PathBuf::from(dir);
             paths = cm_core::config::Paths { config: d.join("config.json"), data_dir: d, legacy_config: None };
         }
-        let (config, how) = cm_core::config::load(&paths);
+        let (mut config, how) = cm_core::config::load(&paths);
+        if paths.legacy_config.is_some() {
+            config.start_with_windows = cm_platform::shell_win::startup_enabled();
+        }
         let _ = std::fs::create_dir_all(&paths.data_dir);
         let _ = LOG_DIR.set(paths.data_dir.clone());
-        startup_log(&format!("Console Mode 2 Alpha {} aberto", env!("CARGO_PKG_VERSION")));
+        startup_log(&format!("Console Mode 2.0 Beta {} aberto", env!("CARGO_PKG_VERSION")));
         startup_log(&format!("config: {how:?} ({})", paths.config.display()));
         // the UI language: the saved choice, or (empty) Windows' display language
         i18n::set_language(&config.app_language);
@@ -132,7 +135,7 @@ fn main() {
             show: !shell_hidden,
             window_bounds: Some(bounds),
             display_id: display.map(|d| d.id()),
-            titlebar: windowed.then(|| gpui::TitlebarOptions { title: Some("Console Mode 2 Alpha".into()), appears_transparent: true, ..Default::default() }),
+            titlebar: windowed.then(|| gpui::TitlebarOptions { title: Some("Console Mode 2.0 Beta".into()), appears_transparent: true, ..Default::default() }),
             focus: !shell_hidden,
             app_id: Some("ConsoleMode2Alpha".into()),
             ..Default::default()
@@ -161,7 +164,7 @@ fn main() {
         // the opening, over the first screen (only when the window opens to be used)
         console.update(cx, |c, cx| c.begin_intro(!shell_hidden, cx));
         // first run of 2.0: the tour (only with the window shown)
-        console.update(cx, |c, cx| if !c.config.tour_done && !std::env::args().any(|a| a == "--tray") { c.start_tour(cx) });
+        console.update(cx, |c, cx| if !c.config.tour_done && c.pending_whats_new.is_none() && !std::env::args().any(|a| a == "--tray") { c.start_tour(cx) });
         let mut rx = rx;
         let c = console.clone();
         cx.spawn(async move |cx| {

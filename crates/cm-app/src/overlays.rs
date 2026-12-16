@@ -1144,7 +1144,7 @@ impl Console {
             .child(list)
             .child(div().absolute().top(ui.u(60.)).left_0().w_full().flex().justify_center()
                 .child(div().px(ui.u(24.)).py(ui.u(12.)).rounded_full().bg(color::panel()).text_size(ui.u(20.)).text_color(color::mute())
-                    .child(if self.running.as_ref().is_some_and(|r| r.simulated) { t("Simulação: nesta alpha as telas, o áudio e o HDR ainda não mudam") } else { t("Preparando a sessão") })))
+                    .child(if self.running.as_ref().is_some_and(|r| r.simulated) { t("Simulação: nesta beta as telas, o áudio e o HDR ainda não mudam") } else { t("Preparando a sessão") })))
     }
 
     pub(crate) fn guide_view(&self, ui: &Ui, sel: usize, entering: bool, cx: &mut Context<Self>) -> gpui::AnyElement {
