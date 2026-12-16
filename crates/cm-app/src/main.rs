@@ -165,6 +165,17 @@ fn main() {
         console.update(cx, |c, cx| c.begin_intro(!shell_hidden, cx));
         // first run of 2.0: the tour (only with the window shown)
         console.update(cx, |c, cx| if !c.config.tour_done && c.pending_whats_new.is_none() && !std::env::args().any(|a| a == "--tray") { c.start_tour(cx) });
+        // Show the welcome as soon as the opening finishes, without waiting for the clock tick.
+        if console.read(cx).pending_whats_new.is_some() && !shell_hidden && cm_core::control::initial_command(&args) == cm_core::control::Command::Show {
+            let welcome = console.clone();
+            cx.spawn(async move |cx| {
+                while welcome.read_with(cx, |c, _| c.intro.is_some()) {
+                    cx.background_executor().timer(Duration::from_millis(100)).await;
+                }
+                let visible = window.update(cx, |_, w, _| cm_platform::pad_win::window_visible(w)).unwrap_or(false);
+                welcome.update(cx, |c, cx| c.promote_whats_new(visible, cx));
+            }).detach();
+        }
         let mut rx = rx;
         let c = console.clone();
         cx.spawn(async move |cx| {

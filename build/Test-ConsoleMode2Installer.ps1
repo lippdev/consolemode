@@ -110,7 +110,11 @@ while (-not (Select-String -LiteralPath $log -Pattern 'window opened at' -Quiet)
     if ((Get-Date) -gt $deadline) { throw 'Beta failed to open after replacing 1.7.1' }
     Start-Sleep -Milliseconds 500
 }
-Start-Sleep -Seconds 3
+$version = (Get-ItemProperty -LiteralPath $stableEntry).DisplayVersion
+while (!(Test-Path $profile) -or (Get-Content $profile -Raw | ConvertFrom-Json).lastRunVersion -ne $version) {
+    if ((Get-Date) -gt $deadline) { throw 'Beta welcome timed out' }
+    Start-Sleep -Milliseconds 500
+}
 if ((Get-FileHash $stableExe).Hash -ne (Get-FileHash (Join-Path $dist 'ConsoleMode2.exe')).Hash) { throw 'Old executable was not replaced' }
 if (Test-Path $alphaEntry) { throw 'Unexpected second installation' }
 $previous = $before | ConvertFrom-Json
