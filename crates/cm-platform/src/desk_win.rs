@@ -616,6 +616,12 @@ impl WinDesk {
             .find(|d| d.is_default)
             .map(|d| d.endpoint_id)
     }
+    /// Session worker only. HDMI can appear a few seconds after a topology change.
+    pub fn set_session_audio(&mut self, id: &str) -> Result<(), String> {
+        wait_for_output(id, || crate::audio::list_outputs().unwrap_or_default())?;
+        set_audio(id)
+    }
+
     pub fn set_audio(&mut self, id: &str) -> Result<(), String> {
         set_audio(id)
     }
@@ -706,18 +712,18 @@ impl Drop for Apartment {
         }
     }
 }
+fn wait_for_output(id: &str, mut scan: impl FnMut() -> Vec<crate::audio::AudioOutput>) -> Result<(), String> {
+    wait(|| Ok(crate::audio::selected(&scan(), id).is_some_and(|d| d.is_active || d.is_disabled)),
+         "audio output after display change")
+}
+
 fn set_audio(id: &str) -> Result<(), String> {
     let outputs = crate::audio::list_outputs().map_err(|e| format!("Enumerate audio: {e}"))?;
-    let endpoint = outputs
-        .iter()
-        .find(|d| d.endpoint_id.eq_ignore_ascii_case(id))
-        .or_else(|| {
-            outputs
-                .iter()
-                .filter(|d| d.friendly_id.eq_ignore_ascii_case(id))
-                .max_by_key(|d| (d.is_active, d.is_default))
-        })
+    let endpoint = crate::audio::selected(&outputs, id)
         .ok_or_else(|| format!("Audio endpoint not found: {id}"))?;
+    if !endpoint.is_active && !endpoint.is_disabled {
+        return Err(format!("Audio endpoint disconnected: {id}"));
+    }
     let name = wide(&endpoint.endpoint_id);
     unsafe {
         let init = CoInitializeEx(None, COINIT_MULTITHREADED);
@@ -733,7 +739,7 @@ fn set_audio(id: &str) -> Result<(), String> {
         )
         .map_err(|e| format!("Create IPolicyConfig: {e}"))?;
         let table = policy.vtable();
-        if !endpoint.is_active {
+        if endpoint.is_disabled {
             (table.set_visible)(policy.as_raw(), PCWSTR(name.as_ptr()), 1)
                 .ok()
                 .map_err(|e| format!("Enable audio endpoint: {e}"))?;
@@ -758,6 +764,24 @@ fn set_audio(id: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn hdmi_waits_for_the_chosen_output_even_when_another_is_active() {
+        let mut scans = 0;
+        wait_for_output("tv", || {
+            scans += 1;
+            let mut devices = vec![crate::audio::AudioOutput {
+                endpoint_id: "pc".into(), is_active: true, ..Default::default()
+            }];
+            if scans > 1 {
+                devices.push(crate::audio::AudioOutput {
+                    endpoint_id: "TV".into(), is_active: scans == 3, ..Default::default()
+                });
+            }
+            devices
+        }).unwrap();
+        assert_eq!(scans, 3);
+    }
+
     fn fixture() -> Config {
         let mut c = Config::default();
         for i in 0..2 {

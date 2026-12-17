@@ -67,11 +67,16 @@ fn gather(config: &Config, data_dir: &Path, batteries: &[BatteryReading], pads: 
             focus: d.stable_id.eq_ignore_ascii_case(&config.focus_monitor),
             hidden: config.hide_monitors.iter().any(|h| h.eq_ignore_ascii_case(&d.stable_id)),
         }).collect()),
-        audio: cm_platform::audio::list_outputs().ok().map(|list| list.iter().filter(|a| a.is_active).map(|a| AudioInfo {
-            name: a.friendly_name.clone(),
-            is_default: a.is_default,
-            configured: !config.audio_device_id.is_empty() && (a.friendly_id.eq_ignore_ascii_case(&config.audio_device_id) || a.endpoint_id.eq_ignore_ascii_case(&config.audio_device_id)),
-        }).collect()),
+        audio: cm_platform::audio::list_outputs().ok().map(|list| {
+            let outputs = cm_platform::audio::settings_outputs(list, &config.audio_device_id);
+            let chosen = cm_platform::audio::selected(&outputs, &config.audio_device_id);
+            outputs.iter().map(|a| AudioInfo {
+                active: a.is_active,
+                name: a.friendly_name.clone(),
+                is_default: a.is_default,
+                configured: chosen.is_some_and(|d| d.endpoint_id == a.endpoint_id),
+            }).collect()
+        }),
         controllers: Some(pads.iter().map(|p| ControllerInfo {
             name: format!("{}{}", p.name, match (p.vendor, p.product) { (Some(v), Some(pr)) => format!(" ({v:04X}:{pr:04X})"), _ => String::new() }),
             kind: p.kind.to_string(),

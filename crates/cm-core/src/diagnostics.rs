@@ -17,7 +17,7 @@ pub struct SystemInfo { pub app_version: String, pub channel: String, pub window
 pub struct DisplayInfo { pub name: String, pub mode: String, pub hdr: String, pub active: bool, pub primary: bool, pub focus: bool, pub hidden: bool }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct AudioInfo { pub name: String, pub is_default: bool, pub configured: bool }
+pub struct AudioInfo { pub name: String, pub active: bool, pub is_default: bool, pub configured: bool }
 
 /// One connected controller. `detail` is free text printed after the type (a battery level).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -61,6 +61,7 @@ pub fn format(data: &Report) -> String {
     }).collect()));
     section(&mut out, "Audio outputs", data.audio.as_ref().map(|list| list.iter().map(|a| {
         let mut tags = Vec::new();
+        if !a.active { tags.push("inactive"); }
         if a.is_default { tags.push("Windows default"); }
         if a.configured { tags.push("chosen in Console Mode"); }
         format!("- {}{}", a.name, if tags.is_empty() { String::new() } else { format!(" [{}]", tags.join(", ")) })
@@ -131,7 +132,7 @@ mod tests {
                 DisplayInfo { name: "LG TV".into(), mode: "3840 × 2160 @ 120 Hz".into(), hdr: "on".into(), active: true, focus: true, ..Default::default() },
                 DisplayInfo { name: "Dell (DEL4321)".into(), primary: true, hidden: true, ..Default::default() },
             ]),
-            audio: Some(vec![AudioInfo { name: "Speakers".into(), is_default: true, configured: false }, AudioInfo { name: "LG TV".into(), is_default: false, configured: true }]),
+            audio: Some(vec![AudioInfo { active: true, name: "Speakers".into(), is_default: true, configured: false }, AudioInfo { active: false, name: "LG TV".into(), is_default: false, configured: true }]),
             controllers: Some(vec![ControllerInfo { name: "Xbox Wireless Controller".into(), kind: "Xbox".into(), detail: None }, ControllerInfo { name: "DualSense".into(), kind: "PlayStation".into(), detail: Some("battery 80%".into()) }]),
             apps: Some(vec![AppInfo { name: "Steam".into(), path: Some(r"D:\Steam\steam.exe".into()), version: Some("9.0".into()) }, AppInfo { name: "RTSS".into(), path: None, version: None }]),
             launches: Some("bigPicture".into()),
@@ -145,7 +146,7 @@ mod tests {
         for want in [
             "== Console Mode ==", "Version: 2.0.0-alpha.1 (alpha)", "Runtime: Rust x86_64", "Language: pt-BR",
             "- LG TV: 3840 × 2160 @ 120 Hz, HDR on [game screen]", "- Dell (DEL4321): mode unknown [hidden in console mode, primary, off]",
-            "- Speakers [Windows default]", "- LG TV [chosen in Console Mode]", "- Xbox Wireless Controller: Xbox\n", "- DualSense: PlayStation, battery 80%",
+            "- Speakers [Windows default]", "- LG TV [inactive, chosen in Console Mode]", "- Xbox Wireless Controller: Xbox\n", "- DualSense: PlayStation, battery 80%",
             "Launches: bigPicture", r"- Steam: D:\Steam\steam.exe (9.0)", "- RTSS: not found", "line one\nline two",
         ] { assert!(r.contains(want), "{want}\n{r}"); }
         assert!(!r.contains(UNAVAILABLE));

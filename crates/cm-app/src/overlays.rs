@@ -549,19 +549,17 @@ impl Console {
 
     /// X on "Volume": the next audio output, right away (the session's restore puts the old one back).
     fn cycle_output(&mut self, up: bool) {
-        let outs = &self.hardware.outputs;
+        let outs = cm_platform::audio::active_outputs();
         if outs.is_empty() { return; }
-        let cur = cm_platform::WinDesk::new(self.paths.data_dir.clone()).audio_default();
-        let i = cur.and_then(|c| outs.iter().position(|o| o.id == c)).unwrap_or(0);
+        let i = outs.iter().position(|o| o.is_default).unwrap_or(0);
         let next = if up { (i + 1) % outs.len() } else { (i + outs.len() - 1) % outs.len() };
-        let _ = cm_platform::WinDesk::new(self.paths.data_dir.clone()).set_audio(&outs[next].id);
+        let _ = cm_platform::WinDesk::new(self.paths.data_dir.clone()).set_audio(&outs[next].endpoint_id);
         self.sounds.play(Sound::Move);
     }
 
     /// The name of the default audio output.
     fn current_output_label(&self) -> String {
-        let cur = cm_platform::WinDesk::new(self.paths.data_dir.clone()).audio_default();
-        self.hardware.outputs.iter().find(|o| Some(&o.id) == cur.as_ref()).map(|o| o.label.to_string()).unwrap_or_else(|| "—".into())
+        cm_platform::audio::active_outputs().into_iter().find(|o| o.is_default).map(|o| o.friendly_name).unwrap_or_else(|| "—".into())
     }
 
     fn close_listed_window(&mut self, cx: &mut Context<Self>) {

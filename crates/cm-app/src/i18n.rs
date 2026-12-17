@@ -180,6 +180,7 @@ pub fn tn(src: &str, n: u64) -> String {
 /// A value shown in a row or a menu (a choice, a screen's name…): translated when it has an entry,
 /// and a screen turned off keeps its name with the note translated.
 pub fn shown(text: &str) -> Cow<'_, str> {
+    if let Some(name) = text.strip_suffix(crate::hardware::INACTIVE_NOTE) { return Cow::Owned(format!("{name}{}", t(crate::hardware::INACTIVE_NOTE))); }
     if let Some(name) = text.strip_suffix(crate::hardware::OFF_NOTE) { return Cow::Owned(format!("{name}{}", t(crate::hardware::OFF_NOTE))); }
     Cow::Borrowed(t(text))
 }

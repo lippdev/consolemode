@@ -9,7 +9,7 @@ use windows::{
     core::{PWSTR, Result},
 };
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct AudioOutput {
     pub endpoint_id: String,
     pub friendly_name: String,
@@ -17,6 +17,7 @@ pub struct AudioOutput {
     pub friendly_id: String,
     pub is_default: bool,
     pub is_active: bool,
+    pub is_disabled: bool,
 }
 fn display_name(endpoint: &str, adapter: &str) -> String {
     if endpoint.trim().is_empty() {
@@ -82,11 +83,13 @@ pub fn list_outputs() -> Result<Vec<AudioOutput>> {
             let store = device.OpenPropertyStore(STGM_READ)?;
             let endpoint = property(&store, &PKEY_Device_DeviceDesc);
             let adapter = property(&store, &PKEY_DeviceInterface_FriendlyName);
+            let state = device.GetState()?;
             outputs.push(AudioOutput {
                 is_default: default
                     .as_ref()
                     .is_some_and(|d| d.eq_ignore_ascii_case(&id)),
-                is_active: device.GetState()? == DEVICE_STATE_ACTIVE,
+                is_active: state == DEVICE_STATE_ACTIVE,
+                is_disabled: state == DEVICE_STATE_DISABLED,
                 endpoint_id: id,
                 friendly_name: display_name(&endpoint, &adapter),
                 friendly_id: friendly_id(&endpoint, &adapter),
@@ -100,9 +103,60 @@ pub fn list_outputs() -> Result<Vec<AudioOutput>> {
         Ok(outputs)
     }
 }
+/// 1.7 profiles may use the adapter/name pair instead of an endpoint GUID.
+pub fn selected<'a>(outputs: &'a [AudioOutput], id: &str) -> Option<&'a AudioOutput> {
+    if id.is_empty() { return None; }
+    outputs.iter().find(|d| d.endpoint_id.eq_ignore_ascii_case(id)).or_else(|| {
+        outputs.iter().filter(|d| d.friendly_id.eq_ignore_ascii_case(id))
+            .max_by_key(|d| (d.is_active, d.is_default, d.is_disabled))
+    })
+}
+
+/// GPUs can keep several old endpoint IDs for one disconnected HDMI display.
+/// Keep distinct live ports, and at most one offline choice per adapter/name.
+pub fn settings_outputs(mut devices: Vec<AudioOutput>, saved: &str) -> Vec<AudioOutput> {
+    devices.sort_by_key(|d| (!d.is_active, !d.endpoint_id.eq_ignore_ascii_case(saved), !d.is_disabled));
+    let mut seen = std::collections::HashSet::new();
+    devices.retain(|d| {
+        let first = seen.insert(d.friendly_id.to_ascii_lowercase());
+        d.is_active || first || d.endpoint_id.eq_ignore_ascii_case(saved)
+    });
+    devices.sort_by(|a, b| b.is_active.cmp(&a.is_active)
+        .then_with(|| a.friendly_name.cmp(&b.friendly_name))
+        .then_with(|| a.endpoint_id.cmp(&b.endpoint_id)));
+    devices
+}
+
+pub fn active_outputs() -> Vec<AudioOutput> {
+    only_active(list_outputs().unwrap_or_default())
+}
+
+fn only_active(mut devices: Vec<AudioOutput>) -> Vec<AudioOutput> {
+    devices.retain(|d| d.is_active);
+    devices
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn old_hdmi_ids_collapse_but_live_ports_remain_distinct() {
+        let tv = |id: &str, active| AudioOutput {
+            endpoint_id: id.into(), friendly_id: "NVIDIA/TV".into(), is_active: active, ..Default::default()
+        };
+        let mut list = vec![tv("old", false), tv("older", false), tv("oldest", false)];
+        assert_eq!(settings_outputs(list.clone(), "").len(), 1);
+        assert_eq!(settings_outputs(list.clone(), "older")[0].endpoint_id, "older");
+        list.extend([tv("new", true), tv("new2", true)]);
+        let quick = only_active(list.clone());
+        assert_eq!(quick.len(), 2);
+        assert!(quick.iter().all(|d| d.is_active));
+        let live = settings_outputs(list, "");
+        assert_eq!(live.len(), 2);
+        assert!(live.iter().all(|d| d.is_active));
+        assert!(selected(&live, "nvidia/tv").unwrap().is_active);
+    }
+
     #[test]
     fn legacy_audio_names() {
         assert_eq!(

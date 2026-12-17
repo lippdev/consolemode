@@ -1,4 +1,4 @@
-//! One line per display and active audio output: `cargo run -p cm-platform --example screens`
+//! One line per display and audio output: `cargo run -p cm-platform --example screens`
 fn main() {
     for d in cm_platform::displays::list_displays().unwrap_or_default() {
         println!(
@@ -8,7 +8,7 @@ fn main() {
             d.supported_modes.len(), d.hdr_supported, d.hdr_enabled, d.stable_id
         );
     }
-    for a in cm_platform::audio::list_outputs().unwrap_or_default().iter().filter(|a| a.is_active) {
-        println!("audio: {} default={}", a.friendly_name, a.is_default);
+    for a in cm_platform::audio::settings_outputs(cm_platform::audio::list_outputs().unwrap(), "") {
+        println!("audio: {} active={} default={}", a.friendly_name, a.is_active, a.is_default);
     }
 }

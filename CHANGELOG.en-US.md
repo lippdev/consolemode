@@ -4,6 +4,8 @@ English (US) release notes, mirroring CHANGELOG.md (Brazilian Portuguese). Befor
 
 ## [Unreleased]
 
+- In 2.0, you can select HDMI audio while the TV display is inactive. Session settings refresh the list and the app waits for the output when the TV wakes up. (#240)
+
 - 2.0 Beta 1 replaces an installed 1.7.1 when you accept the preview update and introduces the changes on first launch. Updating Alpha 2 keeps its separate installation.
 
 - In the session menu, press A on Windows to enter the grid. Use the D-pad to choose a window, A to switch to it, X to request closing it, and B to return to the menu bar.

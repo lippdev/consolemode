@@ -6,6 +6,14 @@ Como testar em build de desenvolvimento: `dotnet build src/ConsoleMode -c Debug 
 
 > **Desde a 1.7.0 o app só tem a interface Console.** Itens antigos deste roteiro que falam da interface Desktop, de "Ajustes" ou do "modo PC" valem para a aba **Sistema** (ou não se aplicam mais, como o botão "Modo desktop" e a opção Interface). O roteiro da interface única e do tour está em "Interface única e tour guiado", no fim.
 
+## 2.0 — Áudio HDMI com a TV inativa (#240)
+
+- [ ] Com a TV já usada por HDMI e desativada nas telas do Windows, abrir Sessão → Som. Verificar a indicação de saída inativa e uma única opção para registros antigos da mesma TV e adaptador.
+- [ ] Selecionar a TV, fechar e reabrir o app. Conferir a escolha também com um perfil da 1.7.1 e em alemão.
+- [ ] Com a lista aberta, ativar a TV no Windows. Em até um ciclo de atualização (5 s), conferir se a indicação muda sem perder o foco no controle.
+- [ ] Desativar a tela da TV e iniciar o Playnite pelo Console Mode. Conferir som na TV, apenas saídas ativas no menu rápido, áudio anterior ao encerrar e saídas inativas no diagnóstico.
+- [ ] Com o HDMI desconectado, confirmar que a sessão prossegue após a espera sem ativar outra saída por engano.
+
 ## 0. Atalhos do controle configuráveis e primeira configuração
 
 Pré-condições: config sem `shortcutsOnboardingDone` (instalação nova, ou apague a chave/`config.json`); controle Xbox e, se tiver, um PlayStation. Nenhum atalho vem ligado.

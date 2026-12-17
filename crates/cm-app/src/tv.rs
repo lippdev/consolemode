@@ -4,7 +4,7 @@
 //! of custom_apps.rs; "Testar a TV" runs in the background. The session calls [`session_on`] and
 //! [`session_back`] through its desk (engine.rs), which a simulated desk only logs.
 
-use std::{collections::HashSet, path::Path, sync::Mutex, time::Instant};
+use std::{path::Path, time::Instant};
 
 use cm_core::{config::Config, tv::{self as core, TvControl, TvError, TvRestore}};
 use gpui::Context;
@@ -54,18 +54,7 @@ pub fn shown_value(text: &str) -> Option<&'static str> {
     let text = text.trim();
     if text.is_empty() { return None; }
     let short: String = if text.chars().count() > 26 { text.chars().take(25).chain(['…']).collect() } else { text.to_string() };
-    Some(intern(&short))
-}
-
-/// The rows hold `&'static str`; a typed value is kept once, however many times it is shown.
-fn intern(s: &str) -> &'static str {
-    static SEEN: Mutex<Option<HashSet<&'static str>>> = Mutex::new(None);
-    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
-    let set = seen.get_or_insert_with(HashSet::new);
-    if let Some(v) = set.get(s) { return v; }
-    let v: &'static str = Box::leak(s.to_owned().into_boxed_str());
-    set.insert(v);
-    v
+    Some(crate::settings::intern(&short))
 }
 
 /// The message for the user (1.7.1 strings).

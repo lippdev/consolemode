@@ -65,7 +65,7 @@ $stableConfig = Join-Path $stableData 'config.json'
 Set-Content -LiteralPath $stableConfig -Encoding ASCII -Value '{"appLanguage":"de-DE","lastRunVersion":"1.7.1","tourDone":true}'
 $before = Get-StableState
 $old = Join-Path $env:RUNNER_TEMP 'ConsoleMode-Alpha2.exe'
-Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/lippdev/consolemode/releases/download/v2.0.0-alpha.2/ConsoleMode2Alpha-Setup-x64.exe' -OutFile $old
+# The workflow downloads the draft asset before the build. Verify it before use.
 if ((Get-FileHash $old).Hash -ne 'adf47911c096861bdb175f0c8e4f28a18344e15c3ba7c9e3c464ba89f1ce1b6d') { throw 'Unexpected Alpha 2 digest' }
 Invoke-Setup $old $silent
 Start-Sleep -Seconds 3

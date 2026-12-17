@@ -258,7 +258,7 @@ impl Console {
         }
         let mut session = settings::session();
         crate::bind::load(&mut session, &config);
-        let hardware = crate::hardware::Hardware::read();
+        let hardware = crate::hardware::Hardware::read(&config.audio_device_id);
         hardware.fill(&mut session, &config);
         let mut system = settings::system();
         for cat in system.iter_mut() { crate::bind::load(&mut cat.sections, &config); }

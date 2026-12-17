@@ -1,4 +1,4 @@
-//! This PC's screens and audio outputs, for Sessão. Read once at start (read only) and turned into
+//! This PC's screens and audio outputs, for Sessão. Turned into
 //! the choices of "Tela de jogo", "Outras telas", "Resolução", "Taxa de atualização" and "Saída de
 //! áudio", which write the 1.7 config fields (focusMonitor, hideMonitors, monitorModes, audioDevice*).
 
@@ -89,18 +89,18 @@ pub fn layout(screens: &[Screen], box_w: f32, box_h: f32) -> Vec<Tile> {
     rs.iter().map(|r| Tile { x: (r.0 - left) * k, y: (r.1 - top) * k, w: r.2 * k, h: r.3 * k }).collect()
 }
 
-#[derive(Clone, Debug, Default)]
-pub struct Output { pub id: String, pub label: &'static str }
+use cm_platform::audio::{self, AudioOutput};
+pub const INACTIVE_NOTE: &str = n(" · inativa");
 
 #[derive(Clone, Debug, Default)]
-pub struct Hardware { pub screens: Vec<Screen>, pub outputs: Vec<Output> }
+pub struct Hardware { pub screens: Vec<Screen>, pub outputs: Vec<AudioOutput> }
 
 /// Labels live as long as the app (choices hold `&'static str`); a handful of short strings.
 fn leak(s: String) -> &'static str { Box::leak(s.into_boxed_str()) }
 
 impl Hardware {
     #[cfg(windows)]
-    pub fn read() -> Self {
+    pub fn read(saved_audio: &str) -> Self {
         // screens Windows can turn on: they have a GDI source (the others are old registry entries)
         let displays: Vec<_> = cm_platform::displays::list_displays().unwrap_or_default().into_iter().filter(|d| !d.gdi_name.is_empty()).collect();
         let mut screens = Vec::new();
@@ -116,8 +116,7 @@ impl Hardware {
                 hz: current.map(|m| m.refresh_hz), active: d.active,
             });
         }
-        let outputs = cm_platform::audio::list_outputs().unwrap_or_default().into_iter().filter(|a| a.is_active)
-            .map(|a| Output { id: a.endpoint_id, label: leak(a.friendly_name) }).collect();
+        let outputs = audio::settings_outputs(audio::list_outputs().unwrap_or_default(), saved_audio);
         Hardware { screens, outputs }
     }
 
@@ -168,8 +167,43 @@ impl Hardware {
         r
     }
 
+    fn audio_choice(&self, id: &str) -> Value {
+        let mut labels = vec![KEEP];
+        for a in &self.outputs {
+            let suffix = if a.is_active { "" } else { INACTIVE_NOTE };
+            labels.push(crate::settings::intern(&format!("{}{suffix}", a.friendly_name)));
+        }
+        let selected = audio::selected(&self.outputs, id)
+            .and_then(|a| self.outputs.iter().position(|o| o.endpoint_id == a.endpoint_id));
+        Value::Choice(labels, selected.map_or(0, |i| i + 1))
+    }
+
+    /// Refresh only Sound. Keep the controller on the same endpoint if Windows reorders the list.
+    pub fn refresh_audio(&mut self, outputs: Vec<AudioOutput>, sections: &mut [Section], c: &Config,
+                         dropdown: Option<&mut crate::settings::Dropdown>) -> bool {
+        let outputs = audio::settings_outputs(outputs, &c.audio_device_id);
+        if self.outputs == outputs { return false; }
+        if let Some(d) = dropdown.filter(|d| d.screen.is_none() && sections.get(d.section)
+            .and_then(|s| s.rows.get(d.row)).is_some_and(|r| r.title == "Saída de áudio")) {
+            d.sel = d.sel.checked_sub(1).and_then(|i| self.outputs.get(i))
+                .and_then(|old| outputs.iter().position(|a| a.endpoint_id == old.endpoint_id)
+                    .or_else(|| outputs.iter().position(|a| !old.is_active && a.friendly_id == old.friendly_id)))
+                .map_or(0, |i| i + 1);
+        }
+        self.outputs = outputs;
+        self.fill_audio(sections, c);
+        true
+    }
+
+    fn fill_audio(&self, sections: &mut [Section], c: &Config) {
+        if let Some(row) = sections.iter_mut().flat_map(|s| &mut s.rows).find(|r| r.title == "Saída de áudio") {
+            row.value = self.audio_choice(&c.audio_device_id);
+        }
+    }
+
     /// The Telas, Imagem and Som rows from this PC and the config (rebuilt whenever one changes).
     pub fn fill(&self, sections: &mut [Section], c: &Config) {
+        self.fill_audio(sections, c);
         if self.screens.is_empty() { return; }
         let focus = self.screen(&c.focus_monitor).map(|s| s.id.clone()).unwrap_or_default();
         let mode = c.monitor_modes.get(&focus).cloned();
@@ -195,12 +229,6 @@ impl Hardware {
                     let mut o = vec![KEEP];
                     if let Some(m) = &mode { o.extend(self.rates(&focus, m.width, m.height).into_iter().map(|r| leak(format!("{r} Hz")))); }
                     let i = mode.as_ref().and_then(|m| o.iter().position(|l| *l == format!("{} Hz", m.frequency))).unwrap_or(0);
-                    Value::Choice(o, i)
-                }
-                "Saída de áudio" => {
-                    let mut o = vec![KEEP];
-                    o.extend(self.outputs.iter().map(|a| a.label));
-                    let i = self.outputs.iter().position(|a| a.id == c.audio_device_id).map(|i| i + 1).unwrap_or(0);
                     Value::Choice(o, i)
                 }
                 _ => continue,
@@ -246,8 +274,13 @@ impl Hardware {
                 if label == KEEP { c.monitor_modes.remove(&focus); return true; }
                 if let (Some(m), Ok(hz)) = (c.monitor_modes.get_mut(&focus), label.trim_end_matches(" Hz").parse()) { m.frequency = hz; }
             }
-            "Saída de áudio" => match self.outputs.iter().find(|a| a.label == label) {
-                Some(a) => { c.audio_device_id = a.id.clone(); c.audio_device_name = a.label.to_string(); c.audio_auto_switch = false; }
+            "Saída de áudio" => match i.checked_sub(1).and_then(|k| self.outputs.get(k)) {
+                Some(a) => {
+                    // Windows can assign a new ID when an offline HDMI port wakes up.
+                    c.audio_device_id = if a.is_active { a.endpoint_id.clone() } else { a.friendly_id.clone() };
+                    c.audio_device_name = a.friendly_name.clone();
+                    c.audio_auto_switch = false;
+                }
                 None => { c.audio_device_id.clear(); c.audio_device_name = "Don't change".into(); }
             },
             _ => return false,
@@ -280,11 +313,47 @@ mod tests {
                 Screen { id: "MONITOR\\TV".into(), label: "TV LG · desligada", modes: vec![(3840, 2160, 120), (3840, 2160, 60), (1920, 1080, 120)], pos: None, size: (3840, 2160), hz: None, active: false },
                 Screen { id: "MONITOR\\HP".into(), label: "HP V225hz", modes: vec![(1920, 1080, 75), (1920, 1080, 60)], pos: Some((0, 0)), size: (1920, 1080), hz: Some(75), active: true },
             ],
-            outputs: vec![Output { id: "{0.0.0}.{tv}".into(), label: "TV (HDMI)" }],
+            outputs: vec![AudioOutput { endpoint_id: "{0.0.0}.{tv}".into(), friendly_name: "TV (HDMI)".into(), is_active: true, ..Default::default() }],
         }
     }
 
     fn row<'a>(s: &'a mut [Section], title: &str) -> &'a mut Value { &mut s.iter_mut().flat_map(|x| x.rows.iter_mut()).find(|r| r.title == title).unwrap().value }
+
+    #[test]
+    fn inactive_hdmi_survives_reordering_and_legacy_profiles() {
+        let mut h = hw();
+        let mut c = Config::default();
+        let mut s = settings::session();
+        let mut tv = h.outputs[0].clone();
+        tv.is_active = false;
+        tv.friendly_id = "legacy".into();
+        let other = AudioOutput { endpoint_id: "other".into(), friendly_id: "other".into(), ..tv.clone() };
+        h.outputs = vec![other.clone(), tv.clone()];
+        h.fill(&mut s, &c);
+        let choice = row(&mut s, "Saída de áudio");
+        choice.activate();
+        choice.activate();
+        assert_eq!(choice.text(), Some("TV (HDMI) · inativa"));
+        h.store("Saída de áudio", choice, &mut c);
+        assert_eq!(c.audio_device_id, tv.friendly_id);
+        assert_eq!(c.audio_device_name, "TV (HDMI)");
+        assert!(!c.audio_auto_switch);
+        let mut d = settings::Dropdown { section: 2, row: 0, sel: 2, screen: None };
+        tv.is_active = true;
+        tv.endpoint_id = "new-id".into();
+        assert!(h.refresh_audio(vec![tv.clone(), other], &mut s, &c, Some(&mut d)));
+        assert_eq!(d.sel, 1);
+        assert_eq!(row(&mut s, "Saída de áudio").text(), Some("TV (HDMI)"));
+        assert!(!h.refresh_audio(h.outputs.clone(), &mut s, &c, None));
+        c.audio_device_id = "LEGACY".into();
+        h.fill(&mut s, &c);
+        assert_eq!(row(&mut s, "Saída de áudio").text(), Some("TV (HDMI)"));
+        h.refresh_audio(vec![], &mut s, &c, Some(&mut d));
+        assert_eq!(d.sel, 0);
+        assert_eq!(c.audio_device_id, "LEGACY");
+        h.refresh_audio(vec![tv], &mut s, &c, None);
+        assert_eq!(row(&mut s, "Saída de áudio").text(), Some("TV (HDMI)"));
+    }
 
     fn three() -> Hardware {
         let sc = |id: &str, pos: Option<(i32, i32)>, size: (u32, u32), active: bool| Screen { id: id.into(), label: "x", modes: vec![], pos, size, hz: None, active };

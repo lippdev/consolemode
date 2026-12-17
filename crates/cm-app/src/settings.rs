@@ -12,6 +12,18 @@ use cm_core::shortcuts::Slot;
 #[path = "gaming_home_settings.rs"]
 pub(crate) mod gaming_home_settings;
 
+/// The rows hold `&'static str`; a typed value is kept once, however many times it is shown.
+pub(crate) fn intern(s: &str) -> &'static str {
+    use std::{collections::HashSet, sync::Mutex};
+    static SEEN: Mutex<Option<HashSet<&'static str>>> = Mutex::new(None);
+    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    let set = seen.get_or_insert_with(HashSet::new);
+    if let Some(v) = set.get(s) { return v; }
+    let v: &'static str = Box::leak(s.to_owned().into_boxed_str());
+    set.insert(v);
+    v
+}
+
 #[derive(Clone)]
 pub enum Value {
     Toggle(bool),

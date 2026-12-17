@@ -209,6 +209,15 @@ fn main() {
             cx.background_executor().timer(Duration::from_secs(5)).await;
             let visible = window.update(cx, |_, w, _| cm_platform::pad_win::window_visible(w)).unwrap_or(true);
             console.update(cx, |con, cx| { con.tick(cx); con.promote_whats_new(visible, cx); con.sounds.close_when_idle(); });
+            if visible && console.read_with(cx, |con, _| con.tab == 1 && con.running.is_none()) {
+                if let Ok(outputs) = cx.background_executor().spawn(async { cm_platform::audio::list_outputs() }).await {
+                    console.update(cx, |con, cx| {
+                        if con.tab == 1 && con.hardware.refresh_audio(outputs, &mut con.session, &con.config, con.dropdown.as_mut()) {
+                            cx.notify();
+                        }
+                    });
+                }
+            }
         }).detach();
         if let Some(s) = quit_after {
             cx.spawn(async move |cx| { cx.background_executor().timer(Duration::from_secs(s)).await; cx.update(|cx| cx.quit()); }).detach();

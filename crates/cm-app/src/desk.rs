@@ -20,7 +20,7 @@ impl Desk for WinDesk {
     fn hdr_on(&mut self, id: &str) -> Result<bool, String> { WinDesk::hdr_on(self, id) }
     fn hdr_off(&mut self, id: &str) -> Result<(), String> { WinDesk::hdr_off(self, id) }
     fn audio_default(&mut self) -> Option<String> { WinDesk::audio_default(self) }
-    fn set_audio(&mut self, id: &str) -> Result<(), String> { WinDesk::set_audio(self, id) }
+    fn set_audio(&mut self, id: &str) -> Result<(), String> { WinDesk::set_session_audio(self, id) }
     fn screen_rect(&mut self, id: &str) -> Option<(i32, i32, i32, i32)> { WinDesk::screen_rect(self, id) }
     fn current_mode(&mut self, id: &str) -> Option<DisplayMode> { WinDesk::current_mode(self, id) }
     fn hdr_state(&mut self, id: &str) -> Option<bool> { WinDesk::hdr_state(self, id) }

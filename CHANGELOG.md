@@ -4,6 +4,8 @@ Notas em português do Brasil; a versão em inglês (Estados Unidos) fica em `CH
 
 ## [Unreleased]
 
+- Na 2.0, a saída HDMI da TV pode ser escolhida mesmo com a tela inativa. A lista é atualizada em Sessão e o app aguarda a saída ao ligar a TV. (#240)
+
 - A Beta 1 da 2.0 substitui a 1.7.1 instalada ao aceitar a atualização antecipada e apresenta as novidades na primeira abertura. A atualização da Alpha 2 mantém a instalação separada.
 
 - No menu da sessão, A em Janelas entra nas miniaturas. O direcional escolhe a janela, A alterna para ela, X pede para fechar e B volta à barra.
