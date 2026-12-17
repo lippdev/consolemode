@@ -17,13 +17,12 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Fetch archived Alpha 2 installer
-        shell: powershell
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $headers = @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/octet-stream' }
-          Invoke-WebRequest -UseBasicParsing -Headers $headers -Uri 'https://api.github.com/repos/lippdev/consolemode/releases/assets/850785998' -OutFile (Join-Path $env:RUNNER_TEMP 'ConsoleMode-Alpha2.exe')
+      - name: Check out Alpha 2 for the upgrade test
+        uses: actions/checkout@v7
+        with:
+          ref: 82b62e2d6fca86c91cd5e1b9c9ac24b6c226027b
+          path: archived-alpha2
+          persist-credentials: false
 
       - name: Set up Rust
         run: rustup default stable-x86_64-pc-windows-msvc
@@ -36,6 +35,9 @@ jobs:
               choco install innosetup --yes --no-progress
               if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
+          # Alpha releases are drafts. Rebuild the pinned source without exposing archived assets.
+          $env:CARGO_TARGET_DIR = Join-Path $env:GITHUB_WORKSPACE 'target'
+          .\archived-alpha2\build\Publish-ConsoleMode2.ps1 -Target Installer
           .\build\Publish-ConsoleMode2.ps1 -Target Installer
 
       - name: Test Rust workspace
