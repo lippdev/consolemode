@@ -1,26 +1,34 @@
-# Console Mode
-
-Превратите ПК с Windows в **игровую консоль** одним щелчком: фокус на телевизор, остальные экраны отключаются, звук переключается, и запускается ваш игровой интерфейс. Выйдите из игры, и рабочий стол вернётся сам.
+# ![Console Mode](assets/console-mode-cover.svg)
 
 [English](README.md) · [Português (Brasil)](README.pt-BR.md) · [Español](README.es-ES.md) · [Deutsch](README.de-DE.md) · [Français](README.fr-FR.md) · Русский
 
-[Официальный сайт](https://filipemoreira.dev/console-mode)
+**Играйте на телевизоре. При выходе настройки рабочего стола восстановятся.** Превратите ПК с Windows в **игровую консоль** одним щелчком: фокус на телевизор, остальные экраны отключаются, звук переключается, и запускается ваш игровой интерфейс. Выйдите из игры, и рабочий стол вернётся сам.
 
-![Windows](https://img.shields.io/badge/Windows-10%2F11-blue)
-![Version](https://img.shields.io/github/v/release/lippdev/consolemode?label=%D0%B2%D0%B5%D1%80%D1%81%D0%B8%D1%8F&color=brightgreen)
-![License](https://img.shields.io/github/license/lippdev/consolemode)
+[**↓ Стабильная версия 1.7.1**](https://github.com/lippdev/consolemode/releases/tag/v1.7.1)　·　[**Попробовать бету 2**](https://github.com/lippdev/consolemode/releases/tag/v2.0.0-beta.2)　·　[Официальный сайт](https://filipemoreira.dev/console-mode)
 
-https://github.com/user-attachments/assets/9f244c06-76e5-4ccb-ab66-e637eae900ec
+![Windows 10 / 11](https://img.shields.io/badge/Windows-10%20%2F%2011-263745?style=flat-square)
+[![GitHub Stars](https://img.shields.io/github/stars/lippdev/consolemode?style=flat-square&color=62efbb&label=Stars)](https://github.com/lippdev/consolemode/stargazers)
+[![AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-263745?style=flat-square)](LICENSE)
 
-## Console Mode 2.0 в разработке
+[![Console Mode 2.0 · Смотреть демо](assets/console-mode-2-preview.webp)](assets/console-mode-2.mp4?raw=true)
 
-Console Mode переходит с C# на Rust с GPUI. Это позволит изучить возможность поддержки Linux, в том числе таких дистрибутивов, как CachyOS, а в будущем, возможно, и macOS.
+[▶ Смотреть демо · 1:26 · 1440p](assets/console-mode-2.mp4?raw=true)
 
-- **Примерно на 70 % меньше оперативной памяти в простое.** По недавним замерам сборка 2.0 занимала около 80 МБ при открытом приложении и 60 МБ в простое. Версия на C# занимала около 200 МБ в простое.
-- **Улучшенное меню сессии в игре.** Мы упрощаем настройку экрана и звука, а также переключение между окнами без выхода из сессии.
-- **Игры на главном экране.** Мы работаем над возможностью включить отображение игр Steam на главном экране и планируем добавить туда доступ к библиотеке Playnite.
+## Что нового в бета-версии для Windows
 
-Цель — выпустить открытую альфа-версию для Windows до конца 2026 года, чтобы вы могли её попробовать и поделиться отзывами. Пока для скачивания доступна стабильная версия [1.7.1](https://github.com/lippdev/consolemode/releases/tag/v1.7.1). [Подробнее на официальном сайте](https://filipemoreira.dev/console-mode).
+Закрепляйте недавние игры Steam на главном экране, переключайте окна крестовиной и выбирайте аудиовыход HDMI телевизора, даже если экран отключён в Windows.
+
+> Основной установщик заменит версию 1.7.1. Если вы уже используете альфа- или бета-версию, обновитесь из приложения, чтобы сохранить установку и настройки.
+
+### Память в простое
+
+В замерах при разработке расход памяти в простое снизился примерно с 200 МБ на C# до 60 МБ на Rust и GPUI. Результаты зависят от компьютера.
+
+![Память в простое · C# ≈ 200 MB · Rust + GPUI ≈ 60 MB](assets/idle-ram.svg)
+
+### Планы для Linux
+
+Сначала выпускаем версию для Windows. Хотим протестировать KDE Plasma с Wayland на CachyOS. Расскажите о своих экранах и контроллерах в обсуждении [#74](https://github.com/lippdev/consolemode/issues/74).
 
 ## Скачать
 
@@ -76,3 +84,7 @@ Windows 10 или 11, а также [Steam](https://store.steampowered.com/) (Bi
 [Только GNU Affero General Public License v3.0](LICENSE) · [Сторонние компоненты](THIRD_PARTY_NOTICES.md) · [Политика подписи кода](docs/CODE_SIGNING.md)
 
 *Эта страница — перевод README на английском. Если что-то расходится, актуальна английская версия.*
+
+## История звёзд
+
+[![История звёзд](https://api.star-history.com/svg?repos=lippdev/consolemode&type=Date)](https://www.star-history.com/#lippdev/consolemode&Date)

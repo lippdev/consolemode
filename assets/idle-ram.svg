@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="262" viewBox="0 0 1280 262">
+  <title>RAM · C# ≈ 200 MB · Rust + GPUI ≈ 60 MB</title>
+  <rect width="1280" height="262" rx="24" fill="#0b1821"/>
+  <g font-family="Segoe UI,Arial,sans-serif" font-size="31" font-weight="600" fill="#e4edf2">
+    <text x="48" y="90">1.x · C#</text>
+    <text x="48" y="191">2.0 · Rust</text>
+    <rect x="248" y="62" width="580" height="32" rx="6" fill="#859eb1"/>
+    <rect x="248" y="163" width="174" height="32" rx="6" fill="#62efbb"/>
+    <text x="850" y="89">200 MB</text>
+    <text x="444" y="190" fill="#62efbb">60 MB</text>
+    <path d="M1020 45V217" stroke="#31505a" stroke-width="2"/>
+    <text x="1138" y="140" text-anchor="middle" font-weight="700" font-size="66" fill="#62efbb">−70%</text>
+    <text x="1138" y="186" text-anchor="middle" font-size="25" letter-spacing="5">RAM</text>
+  </g>
+</svg>
