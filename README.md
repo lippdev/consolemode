@@ -1,26 +1,34 @@
-# Console Mode
-
-Turn your Windows PC into a **game console** with one click: focus the TV, turn off the other screens, switch the audio and launch your game UI. Quit the game and your desk comes back on its own.
+# ![Console Mode](assets/console-mode-cover.svg)
 
 English · [Português (Brasil)](README.pt-BR.md) · [Español](README.es-ES.md) · [Deutsch](README.de-DE.md) · [Français](README.fr-FR.md) · [Русский](README.ru-RU.md)
 
-[Official website](https://filipemoreira.dev/console-mode)
+**Play on your TV. Get your desktop back when you quit.** Console Mode switches displays and audio, opens your launcher and restores your setup when you finish.
 
-![Windows](https://img.shields.io/badge/Windows-10%2F11-blue)
-![Version](https://img.shields.io/github/v/release/lippdev/consolemode?label=version&color=brightgreen)
-![License](https://img.shields.io/github/license/lippdev/consolemode)
+[**↓ Stable 1.7.1**](https://github.com/lippdev/consolemode/releases/tag/v1.7.1)　·　[**Try Beta 2**](https://github.com/lippdev/consolemode/releases/tag/v2.0.0-beta.2)　·　[Official website](https://filipemoreira.dev/console-mode)
 
-https://github.com/user-attachments/assets/9f244c06-76e5-4ccb-ab66-e637eae900ec
+![Windows 10 / 11](https://img.shields.io/badge/Windows-10%20%2F%2011-263745?style=flat-square)
+[![GitHub Stars](https://img.shields.io/github/stars/lippdev/consolemode?style=flat-square&color=62efbb&label=Stars)](https://github.com/lippdev/consolemode/stargazers)
+[![AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-263745?style=flat-square)](LICENSE)
 
-## Console Mode 2.0 is in development
+[![Console Mode 2.0 · Watch the demo](assets/console-mode-2-preview.webp)](assets/console-mode-2.mp4?raw=true)
 
-Console Mode is moving from C# to Rust with GPUI. That gives us a foundation to explore Linux support, including distributions like CachyOS, and potentially macOS in the future.
+[▶ Watch the demo · 1:26 · 1440p](assets/console-mode-2.mp4?raw=true)
 
-- **About 70% less RAM at idle.** In recent measurements, the 2.0 build used about 80 MB with the app open and 60 MB at idle. The C# version used about 200 MB at idle.
-- **A refined in-game session menu.** We're making it easier to adjust display and audio settings or switch windows without leaving the session.
-- **Games on Home.** We're working on an optional way to find Steam games on Home and plan to bring Playnite library browsing there too.
+## What's new in the Windows beta
 
-Our goal is to release an open Windows alpha later in 2026 so you can try it and share feedback. For now, [1.7.1](https://github.com/lippdev/consolemode/releases/tag/v1.7.1) is the stable download. [Learn more on the official website](https://filipemoreira.dev/console-mode).
+Pin recent Steam games to Home, switch windows with the D-pad and choose your TV’s HDMI audio output even while the display is disabled in Windows.
+
+> The main installer replaces 1.7.1. If you already use an alpha or beta, update from the app to keep your installation and settings.
+
+### Idle memory
+
+Development builds used about 60 MB at idle with Rust and GPUI, down from around 200 MB with C#. These earlier measurements vary by setup.
+
+![Idle memory · C# ≈ 200 MB · Rust + GPUI ≈ 60 MB](assets/idle-ram.svg)
+
+### Linux plans
+
+Windows is the first release target. We plan to explore KDE Plasma on Wayland, starting with CachyOS. Tell us which display setup and controller you use in [#74](https://github.com/lippdev/consolemode/issues/74).
 
 ## Download
 
@@ -77,6 +85,9 @@ You pick the controller shortcuts yourself: none is on at first, the tour the ap
 - **Session fixes:** launcher selection survives tab changes, controller connect-to-start works again from the tray, and TV modes at 59 and 59.94 Hz are handled correctly.
 - The in-app test channel offers betas only.
 
+<details>
+<summary>1.7.0 · 1.6</summary>
+
 ## What's new in 1.7.0
 
 - **One interface, made like a console's:** your launchers in a row with their official logos, the Inter font, the Aurora background, an opening with sound and a guided tour the first time. It works with the controller, the mouse and the keyboard; the Desktop interface lives on in Legacy
@@ -100,6 +111,8 @@ You pick the controller shortcuts yourself: none is on at first, the tour the ap
 
 All the details in the [release notes](https://github.com/lippdev/consolemode/releases/tag/v1.7.1) and the [changelog](CHANGELOG.en-US.md) · [notas em português](CHANGELOG.md).
 
+</details>
+
 ## More
 
 - [Guide](docs/GUIDE.md): modes and restore, control API, HDR/VRR/FPS, troubleshooting, building from source
@@ -108,3 +121,7 @@ All the details in the [release notes](https://github.com/lippdev/consolemode/re
 - The releases are not code-signed yet, so Windows SmartScreen or an antivirus may warn about the download; the source is all here.
 
 [GNU Affero General Public License v3.0 only](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Code signing policy](docs/CODE_SIGNING.md)
+
+## Star history
+
+[![Star history](https://api.star-history.com/svg?repos=lippdev/consolemode&type=Date)](https://www.star-history.com/#lippdev/consolemode&Date)

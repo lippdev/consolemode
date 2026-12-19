@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="332" viewBox="0 0 1280 332">
+  <title>Console Mode</title>
+  <defs>
+    <radialGradient id="aurora" cx="82%" cy="48%" r="70%">
+      <stop stop-color="#138464"/><stop offset=".46" stop-color="#0d3635"/><stop offset="1" stop-color="#09121b"/>
+    </radialGradient>
+    <linearGradient id="shell" x2=".35" y2="1">
+      <stop stop-color="#f5fffc"/><stop offset=".65" stop-color="#bdeddf"/><stop offset="1" stop-color="#63b6a8"/>
+    </linearGradient>
+    <path id="pad" d="M-90-80 C-145-80-159-17-172 60 C-182 119-138 131-103 91 L-62 43 Q0 50 62 43 L103 91 C138 131 182 119 172 60 C159-17 145-80 90-80 Q0-65-90-80Z"/>
+    <path id="orbit" d="M465 370 Q662 328 790 116 T1320 36"/>
+  </defs>
+  <rect width="1280" height="332" rx="26" fill="url(#aurora)"/>
+  <g stroke="#62f1bc" stroke-width="1.5" fill="none" opacity=".26">
+    <use href="#orbit" transform="translate(-40 -88)"/>
+    <use href="#orbit" transform="translate(-31 -75)"/>
+    <use href="#orbit" transform="translate(-22 -62)"/>
+    <use href="#orbit" transform="translate(-13 -49)"/>
+    <use href="#orbit" transform="translate(-4 -36)"/>
+    <use href="#orbit" transform="translate(5 -23)"/>
+    <use href="#orbit" transform="translate(14 -10)"/>
+    <use href="#orbit" transform="translate(23 3)"/>
+    <use href="#orbit" transform="translate(32 16)"/>
+    <use href="#orbit" transform="translate(41 29)"/>
+    <use href="#orbit" transform="translate(50 42)"/>
+    <use href="#orbit" transform="translate(59 55)"/>
+    <use href="#orbit" transform="translate(68 68)"/>
+    <use href="#orbit" transform="translate(77 81)"/>
+    <use href="#orbit" transform="translate(86 94)"/>
+    <use href="#orbit" transform="translate(95 107)"/>
+  </g>
+  <g transform="translate(990 146) rotate(-13)">
+    <use href="#pad" y="22" fill="#072128" opacity=".7"/>
+    <use href="#pad" y="10" fill="#429287"/>
+    <use href="#pad" fill="url(#shell)" stroke="#e0fff7" stroke-width="2"/>
+    <g fill="#102b32">
+      <path d="M-114-49h19v21h21v19h-21v21h-19V-9h-21v-19h21Z"/>
+      <circle cx="-53" cy="14" r="26"/><circle cx="53" cy="14" r="26"/>
+      <g fill="#26474b" stroke="#577d7c" stroke-width="2">
+        <circle cx="-53" cy="11" r="19"/><circle cx="53" cy="11" r="19"/>
+      </g>
+      <circle cx="106" cy="-48" r="12"/><circle cx="106" cy="8" r="12"/>
+      <circle cx="78" cy="-20" r="12"/><circle cx="134" cy="-20" r="12"/>
+      <rect x="-22" y="-46" width="44" height="23" rx="11"/>
+      <rect x="-11" y="-37" width="22" height="5" rx="2" fill="#42efac"/>
+    </g>
+  </g>
+  <g font-family="Segoe UI,Arial,sans-serif" font-weight="700">
+    <text x="68" y="194" fill="#f1fbff" font-size="100" letter-spacing="-5">Console <tspan fill="#62efbb">Mode</tspan></text>
+    <text x="76" y="250" fill="#acd4cd" font-size="20" letter-spacing="5">STEAM  /  PLAYNITE  /  XBOX</text>
+  </g>
+  <path d="M80 74l22 15-22 15m34 0h35" stroke="#62efbb" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+</svg>

@@ -1,26 +1,34 @@
-# Console Mode
-
-Transforme seu PC Windows em um **console de jogos** com um clique: foque na TV, desligue as outras telas, mude o áudio e abra a interface de jogos. Saiu do jogo, a mesa volta sozinha.
+# ![Console Mode](assets/console-mode-cover.svg)
 
 [English](README.md) · Português (Brasil) · [Español](README.es-ES.md) · [Deutsch](README.de-DE.md) · [Français](README.fr-FR.md) · [Русский](README.ru-RU.md)
 
-[Site oficial](https://filipemoreira.dev/console-mode?lang=pt)
+**Jogue na TV. Ao sair, tenha sua mesa de volta.** O Console Mode troca as telas e o áudio, abre seu iniciador e restaura a configuração do PC quando a sessão termina.
 
-![Windows](https://img.shields.io/badge/Windows-10%2F11-blue)
-![Version](https://img.shields.io/github/v/release/lippdev/consolemode?label=vers%C3%A3o&color=brightgreen)
-![Licença](https://img.shields.io/github/license/lippdev/consolemode)
+[**↓ Estável 1.7.1**](https://github.com/lippdev/consolemode/releases/tag/v1.7.1)　·　[**Testar a Beta 2**](https://github.com/lippdev/consolemode/releases/tag/v2.0.0-beta.2)　·　[Site oficial](https://filipemoreira.dev/console-mode?lang=pt)
 
-https://github.com/user-attachments/assets/9f244c06-76e5-4ccb-ab66-e637eae900ec
+![Windows 10 / 11](https://img.shields.io/badge/Windows-10%20%2F%2011-263745?style=flat-square)
+[![GitHub Stars](https://img.shields.io/github/stars/lippdev/consolemode?style=flat-square&color=62efbb&label=Stars)](https://github.com/lippdev/consolemode/stargazers)
+[![AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-263745?style=flat-square)](LICENSE)
 
-## Console Mode 2.0 em desenvolvimento
+[![Console Mode 2.0 · Assistir à demonstração](assets/console-mode-2-preview.webp)](assets/console-mode-2.mp4?raw=true)
 
-O Console Mode está migrando de C# para Rust com GPUI. Essa mudança dá uma base para explorar o suporte a Linux, incluindo distribuições como o CachyOS, e possivelmente ao macOS no futuro.
+[▶ Assistir à demonstração · 1:26 · 1440p](assets/console-mode-2.mp4?raw=true)
 
-- **Cerca de 70% menos RAM em repouso.** Em medições recentes, a build da 2.0 usou cerca de 80 MB com o app aberto e 60 MB em repouso. A versão em C# usou cerca de 200 MB em repouso.
-- **Menu da sessão mais prático durante o jogo.** Estamos facilitando os ajustes de tela e áudio e a troca de janelas sem sair da sessão.
-- **Jogos na tela inicial.** Estamos trabalhando em uma opção para encontrar jogos do Steam na tela inicial e planejamos incluir ali a biblioteca do Playnite.
+## Novidades da beta para Windows
 
-A meta é lançar uma alfa aberta para Windows ainda em 2026, para você testar e mandar feedback. Por enquanto, a [1.7.1](https://github.com/lippdev/consolemode/releases/tag/v1.7.1) é a versão estável para download. [Saiba mais no site oficial](https://filipemoreira.dev/console-mode?lang=pt).
+Fixe jogos recentes da Steam na tela inicial, alterne entre janelas com o direcional e escolha a saída HDMI da TV mesmo com a tela desativada no Windows.
+
+> O instalador principal substitui a 1.7.1. Se você já usa uma alpha ou beta, atualize pelo aplicativo para manter sua instalação e seus ajustes.
+
+### Memória em repouso
+
+Nas medições durante o desenvolvimento, o consumo em repouso caiu de cerca de 200 MB em C# para 60 MB com Rust e GPUI. O resultado varia conforme o PC.
+
+![Memória em repouso · C# ≈ 200 MB · Rust + GPUI ≈ 60 MB](assets/idle-ram.svg)
+
+### Planos para Linux
+
+O primeiro lançamento é para Windows. Queremos testar o KDE Plasma com Wayland, começando pelo CachyOS. Conte quais telas e controles você usa na [#74](https://github.com/lippdev/consolemode/issues/74).
 
 ## Download
 
@@ -77,6 +85,9 @@ Os atalhos do controle são você quem escolhe: nenhum vem ligado, o tour da pri
 - **Correções na sessão:** a seleção do iniciador é mantida ao trocar de aba, conectar um controle volta a iniciar a sessão com o app na bandeja e os modos de TV a 59 e 59,94 Hz são tratados corretamente.
 - O canal de testes do app oferece apenas betas.
 
+<details>
+<summary>1.7.0 · 1.6</summary>
+
 ## Novidades da 1.7.0
 
 - **Uma interface só, com cara de console:** seus iniciadores numa fileira com os logos oficiais, a fonte Inter, o fundo Aurora, uma abertura com som e um tour guiado na primeira vez. Funciona com controle, mouse e teclado; a interface Desktop continua no Legacy
@@ -100,6 +111,8 @@ Os atalhos do controle são você quem escolhe: nenhum vem ligado, o tour da pri
 
 Todos os detalhes nas [notas da versão](https://github.com/lippdev/consolemode/releases/tag/v1.7.1) e no [changelog](CHANGELOG.md) · [notes in English](CHANGELOG.en-US.md).
 
+</details>
+
 ## Mais
 
 - [Guia](docs/GUIDE.pt-BR.md): modos e restauração, API de controle, HDR/VRR/FPS, solução de problemas, compilar
@@ -108,3 +121,7 @@ Todos os detalhes nas [notas da versão](https://github.com/lippdev/consolemode/
 - As versões ainda não são assinadas, então o Windows SmartScreen ou um antivírus pode avisar sobre o download; o código está todo aqui.
 
 Licença [GNU Affero General Public License v3.0 only](LICENSE) · [Avisos de terceiros](THIRD_PARTY_NOTICES.md) · [Política de assinatura de código](docs/CODE_SIGNING.md)
+
+## Histórico de estrelas
+
+[![Histórico de estrelas](https://api.star-history.com/svg?repos=lippdev/consolemode&type=Date)](https://www.star-history.com/#lippdev/consolemode&Date)

@@ -1,26 +1,34 @@
-# Console Mode
-
-Mach deinen Windows-PC mit einem Klick zur **Spielkonsole**: Der Fernseher wird zum Hauptbildschirm, die anderen Bildschirme gehen aus, der Ton wechselt und deine Spieleoberfläche startet. Beende das Spiel und dein Schreibtisch-Setup kommt von selbst zurück.
+# ![Console Mode](assets/console-mode-cover.svg)
 
 [English](README.md) · [Português (Brasil)](README.pt-BR.md) · [Español](README.es-ES.md) · Deutsch · [Français](README.fr-FR.md) · [Русский](README.ru-RU.md)
 
-[Offizielle Website](https://filipemoreira.dev/console-mode)
+**Auf dem Fernseher spielen und danach zum gewohnten Desktop zurückkehren.** Mach deinen Windows-PC mit einem Klick zur **Spielkonsole**: Der Fernseher wird zum Hauptbildschirm, die anderen Bildschirme gehen aus, der Ton wechselt und deine Spieleoberfläche startet. Beende das Spiel und dein Schreibtisch-Setup kommt von selbst zurück.
 
-![Windows](https://img.shields.io/badge/Windows-10%2F11-blue)
-![Version](https://img.shields.io/github/v/release/lippdev/consolemode?label=Version&color=brightgreen)
-![License](https://img.shields.io/github/license/lippdev/consolemode)
+[**↓ Stabil 1.7.1**](https://github.com/lippdev/consolemode/releases/tag/v1.7.1)　·　[**Beta 2 testen**](https://github.com/lippdev/consolemode/releases/tag/v2.0.0-beta.2)　·　[Offizielle Website](https://filipemoreira.dev/console-mode)
 
-https://github.com/user-attachments/assets/9f244c06-76e5-4ccb-ab66-e637eae900ec
+![Windows 10 / 11](https://img.shields.io/badge/Windows-10%20%2F%2011-263745?style=flat-square)
+[![GitHub Stars](https://img.shields.io/github/stars/lippdev/consolemode?style=flat-square&color=62efbb&label=Stars)](https://github.com/lippdev/consolemode/stargazers)
+[![AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-263745?style=flat-square)](LICENSE)
 
-## Console Mode 2.0 ist in Entwicklung
+[![Console Mode 2.0 · Demo ansehen](assets/console-mode-2-preview.webp)](assets/console-mode-2.mp4?raw=true)
 
-Console Mode wechselt von C# zu Rust mit GPUI. Damit schaffen wir die Grundlage, um Unterstützung für Linux-Distributionen wie CachyOS und möglicherweise später auch für macOS zu prüfen.
+[▶ Demo ansehen · 1:26 · 1440p](assets/console-mode-2.mp4?raw=true)
 
-- **Rund 70 % weniger RAM im Leerlauf.** Bei aktuellen Messungen belegte der 2.0-Build bei geöffneter App rund 80 MB und im Leerlauf 60 MB. Die C#-Version belegte im Leerlauf rund 200 MB.
-- **Ein verbessertes Sitzungsmenü fürs Spielen.** Wir erleichtern es dir, Bildschirm und Ton anzupassen oder zwischen Fenstern zu wechseln, ohne die Sitzung zu verlassen.
-- **Spiele auf der Startseite.** Wir arbeiten an einer optionalen Anzeige von Steam-Spielen auf der Startseite und planen, dort auch die Playnite-Bibliothek zugänglich zu machen.
+## Neu in der Windows-Beta
 
-Unser Ziel ist eine offene Alpha für Windows noch im Jahr 2026, damit du sie ausprobieren und Feedback geben kannst. Bis dahin steht [1.7.1](https://github.com/lippdev/consolemode/releases/tag/v1.7.1) als stabile Version zum Download bereit. [Mehr auf der offiziellen Website](https://filipemoreira.dev/console-mode).
+Hefte aktuelle Steam-Spiele an die Startseite, wechsle mit dem Steuerkreuz zwischen Fenstern und wähle den HDMI-Tonausgang des Fernsehers auch bei deaktiviertem Bildschirm.
+
+> Das Hauptinstallationsprogramm ersetzt 1.7.1. Aktualisiere eine vorhandene Alpha oder Beta direkt in der App, um Installation und Einstellungen zu behalten.
+
+### RAM im Leerlauf
+
+Bei Messungen während der Entwicklung sank der RAM-Bedarf im Leerlauf von rund 200 MB mit C# auf 60 MB mit Rust und GPUI. Die Werte hängen vom System ab.
+
+![RAM im Leerlauf · C# ≈ 200 MB · Rust + GPUI ≈ 60 MB](assets/idle-ram.svg)
+
+### Pläne für Linux
+
+Zuerst kommt Windows. Für Linux wollen wir KDE Plasma mit Wayland auf CachyOS testen. Welche Bildschirme und Controller nutzt du? Schreib uns in [#74](https://github.com/lippdev/consolemode/issues/74).
 
 ## Download
 
@@ -77,3 +85,7 @@ Was in jeder Version neu ist, steht im [CHANGELOG.en-US.md](CHANGELOG.en-US.md) 
 [Nur GNU Affero General Public License v3.0](LICENSE) · [Hinweise zu Drittanbietern](THIRD_PARTY_NOTICES.md) · [Richtlinie zur Codesignierung](docs/CODE_SIGNING.md)
 
 *Diese Seite ist eine Übersetzung des englischen README. Wenn etwas abweicht, gilt die englische Version als aktuell.*
+
+## Sterne auf GitHub
+
+[![Sterne auf GitHub](https://api.star-history.com/svg?repos=lippdev/consolemode&type=Date)](https://www.star-history.com/#lippdev/consolemode&Date)
