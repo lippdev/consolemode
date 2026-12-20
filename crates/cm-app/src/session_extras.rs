@@ -106,7 +106,7 @@ impl Side {
 
     /// Before any screen changes: Windows may reshuffle the icons once the primary moves, and the
     /// pointer's spot is where it goes back to. Both go in the journal.
-    pub fn snapshot(&mut self, desk: &mut dyn Desk, focus: &str, j: &mut Journal) {
+    pub fn snapshot(&mut self, j: &mut Journal) {
         if self.cfg.restore_icons {
             if self.sim { log("ícones (simulado): posições seriam salvas"); } else {
                 match cm_platform::desktop_icons::read() {

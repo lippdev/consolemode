@@ -1,4 +1,4 @@
-//! Alpha-only Windows shell. Registry writes are called only from settings toggles.
+//! Windows shell. Registry writes are called only from settings toggles.
 use cm_core::control::{self, Command};
 use std::{
     io::Write,
@@ -127,6 +127,7 @@ pub fn forward(command: Command) -> std::io::Result<()> {
 }
 pub struct Request {
     pub command: Option<Command>,
+    pub legacy: bool,
     pub response: mpsc::Sender<String>,
 }
 pub struct Pipe {
@@ -135,9 +136,15 @@ pub struct Pipe {
 }
 impl Pipe {
     pub fn start(tx: mpsc::Sender<Request>) -> std::io::Result<Self> {
-        Self::start_at(tx, named(control::PIPE))
+        Self::start_at(tx, named(control::PIPE), false, true)
     }
-    fn start_at(tx: mpsc::Sender<Request>, pipe_name: String) -> std::io::Result<Self> {
+    pub fn legacy(tx: mpsc::Sender<Request>) -> std::io::Result<Vec<Self>> {
+        // The parallel installer must leave the original endpoint to 1.7.1. Reserve the
+        // first instance before creating extra listeners for status/stop during a long start.
+        if !control::primary_install() { return Ok(Vec::new()); }
+        (0..4).map(|i| Self::start_at(tx.clone(), named(control::LEGACY_PIPE), true, i == 0)).collect()
+    }
+    fn start_at(tx: mpsc::Sender<Request>, pipe_name: String, legacy: bool, first: bool) -> std::io::Result<Self> {
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
         let (ready_tx, ready_rx) = mpsc::sync_channel(1);
@@ -159,9 +166,9 @@ impl Pipe {
             let h = unsafe {
                 CreateNamedPipeW(
                     PCWSTR(name.as_ptr()),
-                    PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE,
+                    if first { PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE } else { PIPE_ACCESS_DUPLEX },
                     PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_NOWAIT | PIPE_REJECT_REMOTE_CLIENTS,
-                    1,
+                    if legacy { 4 } else { 1 },
                     4096,
                     4096,
                     0,
@@ -206,6 +213,7 @@ impl Pipe {
                     std::str::from_utf8(line)
                         .ok()
                         .and_then(control::parse_request)
+                        .filter(|cmd| !legacy || control::legacy_command(*cmd))
                 } else {
                     None
                 };
@@ -213,32 +221,38 @@ impl Pipe {
                 if tx
                     .send(Request {
                         command,
+                        legacy,
                         response: reply_tx,
                     })
                     .is_err()
                 {
                     break;
                 }
-                let deadline = Instant::now() + Duration::from_secs(5);
+                // Old callers expect a settled start/stop, including TV wake and screen confirmation.
+                let mutation = legacy && matches!(command, Some(Command::Start | Command::Stop));
+                let deadline = Instant::now() + Duration::from_secs(if mutation { 300 } else { 5 });
                 while !flag.load(Ordering::Relaxed) && Instant::now() < deadline {
-                    if let Ok(reply) = reply_rx.recv_timeout(Duration::from_millis(25)) {
-                        let out = format!("{reply}\n");
-                        unsafe {
-                            let _ = WriteFile(h, Some(out.as_bytes()), None, None);
-                        }
-                        // Let the client drain the response before DisconnectNamedPipe discards buffers.
-                        while Instant::now() < deadline && !flag.load(Ordering::Relaxed) {
-                            let mut byte = [0u8];
-                            let mut n = 0;
-                            let result =
-                                unsafe { ReadFile(h, Some(&mut byte), Some(&mut n), None) };
-                            if result.is_err() && unsafe { GetLastError() } != ERROR_NO_DATA {
-                                break;
-                            }
-                            std::thread::sleep(Duration::from_millis(15));
-                        }
-                        break;
+                    let reply = match reply_rx.recv_timeout(Duration::from_millis(25)) {
+                        Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                        Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                        Ok(reply) => reply,
+                    };
+                    let out = format!("{reply}\n");
+                    unsafe {
+                        let _ = WriteFile(h, Some(out.as_bytes()), None, None);
                     }
+                    // Let the client drain the response before DisconnectNamedPipe discards buffers.
+                    let deadline = Instant::now() + Duration::from_secs(5);
+                    while Instant::now() < deadline && !flag.load(Ordering::Relaxed) {
+                        let mut byte = [0u8];
+                        let mut n = 0;
+                        let result = unsafe { ReadFile(h, Some(&mut byte), Some(&mut n), None) };
+                        if result.is_err() && unsafe { GetLastError() } != ERROR_NO_DATA {
+                            break;
+                        }
+                        std::thread::sleep(Duration::from_millis(15));
+                    }
+                    break;
                 }
                 unsafe {
                     let _ = DisconnectNamedPipe(h);
@@ -574,7 +588,7 @@ mod tests {
         use std::io::{BufRead, BufReader};
         let name = format!(r"\\.\pipe\ConsoleMode2Alpha.Test.{}", std::process::id());
         let (tx, rx) = mpsc::channel();
-        let server = Pipe::start_at(tx, name.clone()).unwrap();
+        let server = Pipe::start_at(tx, name.clone(), false, true).unwrap();
         let client = std::thread::spawn(move || {
             let deadline = Instant::now() + Duration::from_secs(3);
             let mut file = loop {

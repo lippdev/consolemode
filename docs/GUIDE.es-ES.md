@@ -43,7 +43,15 @@ Cambiar la pantalla principal puede hacer que Windows reordene los iconos del es
 
 Los **perfiles por juego** dan a cada juego de Steam su propia resolución, HDR, límite de FPS y salida de audio. Con el juego en marcha, abre el menú de la sesión y elige **Perfil del juego → Guardar los ajustes actuales para…**: se guarda lo que usa la pantalla de juego en ese momento. La próxima vez que ese juego se abra durante una sesión, Console Mode aplica el perfil y, cuando el juego se cierra, la pantalla vuelve a estar como antes. El juego se detecta a través de Steam, tanto si se abre desde Big Picture como desde Playnite o la aplicación Xbox. Los perfiles guardados aparecen en Sistema → Al entrar en modo consola → **Perfiles por juego**, donde puedes borrarlos.
 
+## Automatización de la sesión
+
+Con el proyector encendido, elige la pantalla de juego en **Sesión → Pantallas**. En **Sistema → TV → Automatización**, indica una URL de webhook (POST HTTP) o la ruta completa de un archivo local de confianza (`.cmd`, `.bat`, `.ps1`, `.exe`) para el inicio y la salida. Los botones de prueba ejecutan las acciones de inmediato. Guarda un campo vacío para desactivarlo.
+
+La espera adicional viene desactivada. Puedes dar a Windows hasta 120 segundos para detectar la pantalla. La sesión continúa en cuanto esté disponible. Pulsa **B** o **Esc** para cancelar. La acción de salida solo se ejecuta tras restaurar el escritorio correctamente.
+
 ## API de control local
+
+La instalación principal admite la API original. La instalación paralela solo usa `ConsoleMode2Alpha.Control`. Mientras `start` espera, puedes enviar `status` o `stop` por otra conexión.
 
 Los enlaces `consolemode://` se lanzan sin esperar respuesta. Las herramientas que necesitan una respuesta (un agente de control remoto que funciona como servicio de Windows, un plugin de Stream Deck que muestra si el modo consola está activo) pueden usar la canalización con nombre (named pipe) `\\.\pipe\ConsoleMode.Control` mientras la aplicación está abierta: envía una línea JSON y recibe otra.
 

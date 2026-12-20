@@ -8,6 +8,7 @@ use std::{path::Path, time::Instant};
 
 use cm_core::{config::Config, tv::{self as core, TvControl, TvError, TvRestore}};
 use gpui::Context;
+use cm_platform::automation::{self, Trigger};
 
 use crate::{home::Console, i18n::{n, t, tf}, settings::Value, startup_log as log};
 
@@ -19,6 +20,36 @@ pub const INPUT_ROW: &str = n("Comando da entrada (avançado)");
 pub const TEST_ROW: &str = n("Testar a TV");
 pub const STANDBY_ROW: &str = n("Colocar a TV em espera ao restaurar");
 pub const RESTORE_ROW: &str = n("Comando ao voltar ao PC (avançado)");
+pub const START_ACTION: &str = n("Ao iniciar a sessão");
+pub const STOP_ACTION: &str = n("Após restaurar o PC");
+pub const WAIT_ROW: &str = n("Espera pela tela (segundos)");
+pub const WAITS: [&str; 6] = ["Desligado", "15", "30", "60", "90", "120"];
+pub const TEST_START: &str = n("Testar ação de início");
+pub const TEST_STOP: &str = n("Testar ação de saída");
+pub const ACTION_HELP: &str = "Cole a URL do webhook (POST) ou o caminho completo de um arquivo confiável (.cmd, .bat, .ps1 ou .exe). Deixe vazio para desativar.";
+pub const TEST_HELP: &str = "Executa a ação agora, sem trocar as telas nem abrir uma sessão.";
+
+pub fn action(title: &str) -> Option<Trigger> {
+    match title {
+        START_ACTION | TEST_START => Some(Trigger::Start),
+        STOP_ACTION | TEST_STOP => Some(Trigger::Stop),
+        _ => None,
+    }
+}
+
+pub fn action_label(stored: &str) -> Option<&'static str> {
+    Some(if stored.is_empty() { n("Desligado") } else { n("Configurada") })
+}
+
+pub(crate) fn action_error(error: automation::Error) -> &'static str {
+    match error {
+        automation::Error::Invalid => t("Use uma URL HTTP ou HTTPS ou o caminho completo de um arquivo compatível."),
+        automation::Error::Protected => t("Não foi possível acessar a ação nesta conta do Windows. Configure de novo."),
+        automation::Error::Webhook => t("O webhook falhou. Confira a URL, a rede e a resposta do servidor."),
+        automation::Error::Timeout => t("O script excedeu o limite de 10 segundos."),
+        _ => t("A ação falhou. Confira o arquivo, as permissões e o código de saída."),
+    }
+}
 
 pub const PROVIDERS: [(&str, &str); 2] = [(n("Não controlar"), core::NONE), (n("Google TV / Android TV (rede)"), core::ANDROID_TV)];
 pub const HDMI: [&str; 4] = ["HDMI 1", "HDMI 2", "HDMI 3", "HDMI 4"];
@@ -96,14 +127,43 @@ pub fn session_back(step: &TvRestore, data_dir: &Path) {
 // ───────────── Sistema → TV ─────────────
 
 impl Console {
-    fn show_tv_test_row(&mut self) {
+    fn show_tv_test_row(&mut self, title: &str) {
         let label = self.tv_testing.then_some(n("Testando…"));
         let rows = self.system.iter_mut().flat_map(|c| c.sections.iter_mut()).flat_map(|s| s.rows.iter_mut());
-        for r in rows.filter(|r| r.title == TEST_ROW) { r.value = Value::Link(label); }
+        for r in rows.filter(|r| r.title == title) { r.value = Value::Link(label); }
     }
 
     /// A TV row with a chevron was pressed: a text row opens the keyboard, "Testar a TV" talks to the TV.
     pub(crate) fn tv_row_pressed(&mut self, title: &'static str, desc: &'static str, cx: &mut Context<Self>) {
+        if let Some(event) = action(title) {
+            let cfg = &self.config.session_automation;
+            let stored = match event { Trigger::Start => &cfg.on_start, Trigger::Stop => &cfg.on_stop };
+            if matches!(title, START_ACTION | STOP_ACTION) {
+                let text = automation::read(stored).unwrap_or_else(|e| {
+                    self.show_toast(action_error(e), cx);
+                    String::new()
+                });
+                self.custom_editor = Some(crate::custom_apps::Editor::for_tv(title, desc, text));
+                return cx.notify();
+            }
+            if stored.is_empty() { return self.show_toast(t("Configure a ação antes de testar."), cx); }
+            if self.tv_testing { return self.show_toast(t("Aguarde, ainda estou trabalhando nisso."), cx); }
+            let stored = stored.clone();
+            self.tv_testing = true;
+            self.show_tv_test_row(title);
+            cx.spawn(async move |this, cx| {
+                let result = cx.background_executor().spawn(async move { automation::execute(&stored, event) }).await;
+                let _ = this.update(cx, |c, cx| {
+                    c.tv_testing = false;
+                    c.show_tv_test_row(title);
+                    c.show_toast(match result {
+                        Ok(()) => t("Ação executada com sucesso."),
+                        Err(e) => action_error(e),
+                    }, cx);
+                });
+            }).detach();
+            return cx.notify();
+        }
         if title != TEST_ROW {
             let text = text_of(title, &self.config.tv).to_string();
             self.custom_editor = Some(crate::custom_apps::Editor::for_tv(title, desc, text));
@@ -115,13 +175,13 @@ impl Console {
         let data_dir = self.paths.data_dir.clone();
         log(&format!("TV: teste ({})", tv.provider));
         self.tv_testing = true;
-        self.show_tv_test_row();
+        self.show_tv_test_row(title);
         self.show_toast(t("Falando com a TV… Se ela pedir, aceite na tela da TV."), cx);
         cx.spawn(async move |this, cx| {
             let result = cx.background_executor().spawn(async move { cm_platform::tv::test(&tv, &data_dir, &log) }).await;
             let _ = this.update(cx, |c, cx| {
                 c.tv_testing = false;
-                c.show_tv_test_row();
+                c.show_tv_test_row(title);
                 match result {
                     Ok(()) => { log("TV: teste ok"); c.show_toast(t("A TV respondeu: ela deve estar ligada na entrada do PC."), cx); }
                     Err(e) => { log(&format!("TV: teste falhou: {}", e.describe())); c.show_toast(&message(&e), cx); }
@@ -132,10 +192,21 @@ impl Console {
     }
 
     /// The keyboard saved a TV text row.
-    pub(crate) fn tv_text_saved(&mut self, title: &str, text: &str) {
-        if !store_text(title, text, &mut self.config) { return; }
+    pub(crate) fn tv_text_saved(&mut self, title: &str, text: &str) -> Result<(), &'static str> {
+        if let Some(event) = action(title) {
+            let stored = automation::store(text).map_err(action_error)?;
+            let mut next = self.config.clone();
+            match event {
+                Trigger::Start => next.session_automation.on_start = stored,
+                Trigger::Stop => next.session_automation.on_stop = stored,
+            }
+            cm_core::config::save(&self.paths, &next).map_err(|_| t("Não foi possível salvar a ação."))?;
+            self.config = next;
+        } else if store_text(title, text, &mut self.config) {
+            self.save_config();
+        }
         for category in &mut self.system { crate::bind::load(&mut category.sections, &self.config); }
-        self.save_config();
+        Ok(())
     }
 }
 

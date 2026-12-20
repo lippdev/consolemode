@@ -46,6 +46,11 @@ pub fn load(sections: &mut [Section], c: &Config) {
             (tv::PROVIDER_ROW, Value::Choice(o, i)) => *i = pick(o, tv::provider_label(&c.tv.provider)),
             (tv::HDMI_ROW, Value::Choice(o, i)) => *i = pick(o, tv::hdmi_label(c.tv.hdmi_input)),
             (tv::STANDBY_ROW, Value::Toggle(on)) => *on = c.tv.turn_off_on_restore,
+            (tv::WAIT_ROW, Value::Choice(_, i)) => {
+                *i = cm_core::config::SessionAutomation::WAITS.iter().position(|s| *s == c.session_automation.wait_seconds).unwrap_or(0);
+            }
+            (tv::START_ACTION, Value::Link(v)) => *v = tv::action_label(&c.session_automation.on_start),
+            (tv::STOP_ACTION, Value::Link(v)) => *v = tv::action_label(&c.session_automation.on_stop),
             (t, Value::Link(v)) if tv::TEXT_ROWS.contains(&t) => *v = tv::shown_value(tv::text_of(t, &c.tv)),
             _ => {}
         }
@@ -88,6 +93,7 @@ pub fn store(title: &str, value: &Value, c: &mut Config) -> bool {
         (tv::PROVIDER_ROW, Value::Choice(o, i)) => c.tv.provider = tv::provider_value(o[*i]).into(),
         (tv::HDMI_ROW, Value::Choice(o, i)) => c.tv.hdmi_input = tv::hdmi_value(o[*i]),
         (tv::STANDBY_ROW, Value::Toggle(on)) => c.tv.turn_off_on_restore = *on,
+        (tv::WAIT_ROW, Value::Choice(_, i)) => c.session_automation.wait_seconds = cm_core::config::SessionAutomation::WAITS[*i],
         _ => return false,
     }
     true
@@ -235,6 +241,26 @@ mod tests {
         for row in &rows { store(row.title, &row.value, &mut c2); }
         assert_eq!((c2.tv.provider.as_str(), c2.tv.hdmi_input, c2.tv.turn_off_on_restore), ("androidTv", 3, true));
         assert_eq!(c2.tv.host, "", "text rows are saved by the keyboard, not by the row");
+    }
+
+    #[test]
+    fn automation_is_opt_in_and_stays_redacted_beside_each_row() {
+        let mut c = Config::from_json(r#"{"fullscreenMode":"playnite"}"#).unwrap();
+        assert_eq!(c.session_automation, cm_core::config::SessionAutomation::default());
+        let mut tv = settings::system().into_iter().find(|cat| cat.title == "TV").unwrap();
+        c.session_automation.on_start = cm_platform::automation::store("http://localhost/secret").unwrap();
+        for (index, seconds) in cm_core::config::SessionAutomation::WAITS.iter().enumerate() {
+            let choice = Value::Choice(tv::WAITS.to_vec(), index);
+            assert!(store(tv::WAIT_ROW, &choice, &mut c));
+            assert_eq!(c.session_automation.wait().as_secs(), u64::from(*seconds));
+            let json = c.to_json();
+            assert!(!json.contains("secret"));
+            load(&mut tv.sections, &Config::from_json(&json).unwrap());
+            let label = |title: &str| tv.sections.iter().flat_map(|s| &s.rows).find(|r| r.title == title).unwrap().value.text();
+            assert_eq!(label(tv::WAIT_ROW), choice.text());
+            assert_eq!(label(tv::START_ACTION), Some("Configurada"));
+            assert_eq!(label(tv::STOP_ACTION), Some("Desligado"));
+        }
     }
 
     #[test]

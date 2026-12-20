@@ -1,8 +1,9 @@
-//! Alpha-only control protocol and registry command construction.
+//! Control protocols and registry command construction.
 use serde_json::{Value, json};
 
 pub const MUTEX: &str = r"Local\ConsoleMode2Alpha.Instance";
 pub const PIPE: &str = r"\\.\pipe\ConsoleMode2Alpha.Control";
+pub const LEGACY_PIPE: &str = r"\\.\pipe\ConsoleMode.Control";
 pub const SCHEME: &str = "consolemode2alpha";
 /// The original installer keeps the 1.x filename, shortcuts and Run value.
 pub fn primary_install() -> bool {
@@ -49,8 +50,17 @@ impl Command {
     }
 }
 pub fn parse_request(line: &str) -> Option<Command> {
-    let v: Value = serde_json::from_str(line).ok()?;
+    let v: Value = serde_json::from_str(line.trim_start_matches('\u{feff}')).ok()?;
     Command::parse(v.get("cmd")?.as_str()?)
+}
+pub fn legacy_command(cmd: Command) -> bool {
+    matches!(cmd, Command::Start | Command::Stop | Command::Status | Command::Show)
+}
+pub fn legacy_reply(active: bool, restoring: bool, mode: &str, error: Option<&str>) -> String {
+    let mut v = json!({"ok":error.is_none(), "active":active, "restoring":restoring,
+        "mode":mode, "version":env!("CARGO_PKG_VERSION")});
+    if let Some(e) = error { v["error"] = e.into(); }
+    v.to_string()
 }
 pub fn parse_uri(s: &str) -> Option<Command> {
     let (scheme, rest) = s.split_once(':')?;
@@ -88,6 +98,20 @@ pub fn reply(ok: bool, active: bool, launcher: &str, focus: &str, error: Option<
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn legacy_wire_matches_the_four_original_commands_and_fields() {
+        for c in [Command::Start, Command::Stop, Command::Show, Command::Status] {
+            let cmd = parse_request(&format!("\u{feff}{{\"cmd\":\"{}\"}}\r", c.name())).unwrap();
+            assert!(legacy_command(cmd));
+        }
+        for c in [Command::Menu, Command::Exit, Command::GamingHome] { assert!(!legacy_command(c)); }
+        let result: Value = serde_json::from_str(&legacy_reply(false, true, "playnite", None)).unwrap();
+        assert_eq!(result, json!({"ok":true, "active":false, "restoring":true,
+            "mode":"playnite", "version":env!("CARGO_PKG_VERSION")}));
+        let err: Value = serde_json::from_str(&legacy_reply(false, false, "customApp", Some("unknown command"))).unwrap();
+        assert_eq!(err["ok"], false);
+        assert_eq!(err["error"], "unknown command");
+    }
     #[test]
     fn wire_commands() {
         for c in [

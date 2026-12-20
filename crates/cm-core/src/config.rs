@@ -62,6 +62,23 @@ pub struct GameProfile {
     pub other: Map<String, Value>,
 }
 
+/// Targets are opaque, user-protected values. Never put them in the recovery journal.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SessionAutomation {
+    pub on_start: String,
+    pub on_stop: String,
+    pub wait_seconds: u32,
+}
+
+impl SessionAutomation {
+    pub const WAITS: [u32; 6] = [0, 15, 30, 60, 90, 120];
+
+    pub fn wait(&self) -> std::time::Duration {
+        std::time::Duration::from_secs(self.wait_seconds.min(120).into())
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Config {
@@ -104,6 +121,7 @@ pub struct Config {
     pub game_profiles: Vec<GameProfile>,
     /// Turning the TV on / to the PC's input when a session starts (1.7.1 `tv`, see `tv`).
     pub tv: crate::tv::TvControl,
+    pub session_automation: SessionAutomation,
 
     // ── controller shortcuts, as 1.7 keeps them: XInput button bitmasks, 0 = not set (see `shortcuts`) ──
     pub home_shortcut: i32,
@@ -198,6 +216,7 @@ impl Default for Config {
             minimize_to_tray: false,
             game_profiles: Vec::new(),
             tv: crate::tv::TvControl::default(),
+            session_automation: SessionAutomation::default(),
             home_shortcut: 0,
             menu_shortcut: 0,
             exit_shortcut: 0,

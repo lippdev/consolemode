@@ -375,6 +375,16 @@ fn identities(c: &Config) -> Result<Vec<(String, Key)>, String> {
 fn resolve(c: &Config, id: &str) -> Result<Key, String> {
     match_target(id, &identities(c)?)
 }
+fn available_path(c: &Config, t: Key) -> Option<&DISPLAYCONFIG_PATH_INFO> {
+    c.paths.iter().find(|p| {
+        target(p) == t && p.targetInfo.targetAvailable.as_bool()
+            && !c.paths.iter().any(|q| active(q) && source(q) == source(p))
+    })
+}
+
+fn ready_to_focus(c: &Config, t: Key) -> bool {
+    c.paths.iter().any(|p| active(p) && target(p) == t) || available_path(c, t).is_some()
+}
 fn wait(mut check: impl FnMut() -> Result<bool, String>, description: &str) -> Result<(), String> {
     let until = Instant::now() + Duration::from_secs(6);
     loop {
@@ -473,6 +483,11 @@ impl WinDesk {
             "saved display layout, modes and primary origin",
         )
     }
+    /// Read-only during hotplug. Inactive targets can be usable before Windows extends the desk.
+    pub fn screen_ready(&self, id: &str) -> bool {
+        let Ok(c) = query(QDC_ALL_PATHS) else { return false };
+        resolve(&c, id).is_ok_and(|t| ready_to_focus(&c, t))
+    }
     pub fn focus(&mut self, id: &str) -> Result<(), String> {
         let c = query(QDC_ALL_PATHS)?;
         let t = resolve(&c, id)?;
@@ -481,14 +496,7 @@ impl WinDesk {
                 paths: c.paths.iter().filter(|p| active(p)).copied().collect(),
                 modes: c.modes.clone(),
             };
-            let mut p = *c
-                .paths
-                .iter()
-                .find(|p| {
-                    target(p) == t
-                        && p.targetInfo.targetAvailable.as_bool()
-                        && !next.paths.iter().any(|q| source(q) == source(p))
-                })
+            let mut p = *available_path(&c, t)
                 .ok_or("No available independent CCD source for display")?;
             p.flags |= DISPLAYCONFIG_PATH_ACTIVE;
             p.sourceInfo.Anonymous.modeInfoIdx = DISPLAYCONFIG_PATH_MODE_IDX_INVALID;
@@ -813,6 +821,20 @@ mod tests {
             c.modes.push(m);
         }
         c
+    }
+    #[test]
+    fn projector_must_be_active_or_available_on_a_free_source() {
+        let mut c = fixture();
+        let projector = target(&c.paths[1]);
+        assert!(ready_to_focus(&c, projector));
+        c.paths[1].flags = 0;
+        assert!(!ready_to_focus(&c, projector));
+        c.paths[1].targetInfo.targetAvailable = true.into();
+        assert!(ready_to_focus(&c, projector));
+        c.paths[1].sourceInfo.id = c.paths[0].sourceInfo.id;
+        assert!(!ready_to_focus(&c, projector));
+        c.paths.pop();
+        assert!(!ready_to_focus(&c, projector));
     }
     #[test]
     fn backup_roundtrip_including_target_and_desktop_union() {

@@ -31,6 +31,8 @@ pub mod custom_apps;
 #[cfg(windows)]
 pub mod http;
 #[cfg(windows)]
+pub mod automation;
+#[cfg(windows)]
 pub mod update;
 #[cfg(windows)]
 pub mod desktop_icons;

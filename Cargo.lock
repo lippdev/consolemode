@@ -678,7 +678,7 @@ dependencies = [
 
 [[package]]
 name = "cm-app"
-version = "2.0.0-beta.2"
+version = "2.0.0-beta.3"
 dependencies = [
  "cm-core",
  "cm-platform",
@@ -694,7 +694,7 @@ dependencies = [
 
 [[package]]
 name = "cm-core"
-version = "2.0.0-beta.2"
+version = "2.0.0-beta.3"
 dependencies = [
  "regex",
  "semver",
@@ -705,19 +705,20 @@ dependencies = [
 
 [[package]]
 name = "cm-platform"
-version = "2.0.0-beta.2"
+version = "2.0.0-beta.3"
 dependencies = [
  "cm-core",
  "gpui",
  "image",
  "raw-window-handle",
+ "url",
  "windows 0.62.2",
  "winreg 0.55.0",
 ]
 
 [[package]]
 name = "cm-ui"
-version = "2.0.0-beta.2"
+version = "2.0.0-beta.3"
 dependencies = [
  "gpui",
 ]

@@ -51,7 +51,19 @@ Trocar a tela principal pode fazer o Windows embaralhar os ícones da área de t
 
 **Perfis por jogo** dão a cada jogo da Steam sua própria resolução, HDR, limite de FPS e saída de áudio. Com o jogo rodando, abra o menu da sessão e escolha **Perfil do jogo → Salvar os ajustes atuais para…**: o que a tela de jogo usa naquele momento fica salvo. Da próxima vez que esse jogo abrir durante uma sessão, o Console Mode aplica o perfil e, quando o jogo fecha, a tela volta a ser como era. O jogo é detectado pela Steam, seja ele aberto pelo Big Picture, pelo Playnite ou pelo app Xbox. Os perfis salvos ficam em Sistema → Ao entrar no modo console → **Perfis por jogo**, onde dá para apagá-los.
 
+## Automação de sessão na 2.0 Beta 3
+
+Com o projetor ligado, escolha a tela de jogo em **Sessão → Telas**. Em **Sistema → TV → Automação**, cole o webhook do Home Assistant em **Ao iniciar a sessão**. Para ligar um projetor por infravermelho, configure o Home Assistant para enviar o comando ao receber esse webhook. O controle de TV por ADB é independente.
+
+Escolha uma espera de **15, 30, 60, 90 ou 120 segundos**. O Console Mode mantém as outras telas ligadas e avança assim que o Windows reconhece a tela salva. Cancele com **B** ou **Esc**. A espera extra e as ações vêm desligadas.
+
+Cada ação aceita uma URL HTTP ou HTTPS ou o caminho completo de um arquivo local confiável. O POST envia `{"event":"start"}` ou `{"event":"stop"}`. Scripts `.cmd`, `.bat` e `.ps1` têm 10 segundos para terminar. Um `.exe` pode continuar aberto. Os arquivos recebem o evento em `CONSOLEMODE_EVENT`. Use **Ctrl+V** para colar e **Ctrl+Backspace** para limpar. Salve o campo vazio para desativar. As ações salvas são protegidas pela conta do Windows.
+
+Os botões de teste executam as ações de verdade, sem abrir uma sessão. **Após restaurar o PC** também se aplica ao cancelamento se havia uma ação de início. Se a restauração ficar pendente, o app não dispara a saída nem repete scripts ao reabrir.
+
 ## API de controle local
+
+Na Beta 3, a instalação principal (`ConsoleMode.exe`) atende o canal da 1.7.1. A instalação paralela mantém apenas `ConsoleMode2Alpha.Control`. Ao usar uma espera longa, ajuste o tempo limite do cliente para incluir a partida do projetor e a confirmação da imagem. É possível enviar `status` e `stop` por outra conexão enquanto `start` aguarda.
 
 Os links `consolemode://` não dão resposta. Ferramentas que precisam de uma — um agente de controle remoto rodando como serviço do Windows, um plugin de Stream Deck que mostra se o modo console está ligado — podem usar o named pipe `\\.\pipe\ConsoleMode.Control` com o app aberto: envie uma linha JSON e receba outra.
 

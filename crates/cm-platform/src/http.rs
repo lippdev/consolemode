@@ -1,5 +1,4 @@
-//! A tiny blocking HTTPS GET over WinHTTP: system TLS and system proxy, no extra crates.
-//! Used only by the update check and download (docs/v2/RELEASE.md); call it off the UI thread.
+//! Blocking WinHTTP calls. Update downloads are HTTPS only. Session webhooks also support LAN HTTP.
 
 use std::{ffi::c_void, fs::File, io::Write, path::Path, ptr};
 
@@ -17,6 +16,38 @@ impl Handle {
 }
 impl Drop for Handle {
     fn drop(&mut self) { unsafe { let _ = WinHttpCloseHandle(self.0); } }
+}
+
+/// A single POST. Do not forward webhook secrets to a redirect, send Windows credentials,
+/// log the URL or read an untrusted response body. Keep the update client's policy separate.
+pub(crate) fn post_webhook(url: &url::Url, json: &[u8]) -> Result<(), String> {
+    let host = url.host_str().ok_or("host")?;
+    let port = url.port_or_known_default().ok_or("porta")?;
+    let path = &url[url::Position::BeforePath..];
+    let flags = match url.scheme() {
+        "https" => WINHTTP_FLAG_SECURE,
+        "http" => WINHTTP_OPEN_REQUEST_FLAGS(0),
+        _ => return Err("protocolo".into()),
+    };
+    unsafe {
+        let session = Handle::new(WinHttpOpen(w!("ConsoleMode"), WINHTTP_ACCESS_TYPE_NO_PROXY, PCWSTR::null(), PCWSTR::null(), 0), "WinHttpOpen")?;
+        WinHttpSetTimeouts(session.0, 2000, 2000, 2000, 4000).map_err(|e| e.to_string())?;
+        let connect = Handle::new(WinHttpConnect(session.0, &HSTRING::from(host), port, 0), "WinHttpConnect")?;
+        let request = Handle::new(WinHttpOpenRequest(connect.0, w!("POST"), &HSTRING::from(path),
+            PCWSTR::null(), PCWSTR::null(), ptr::null(), flags), "WinHttpOpenRequest")?;
+        let disable = WINHTTP_DISABLE_REDIRECTS | WINHTTP_DISABLE_AUTHENTICATION | WINHTTP_DISABLE_COOKIES;
+        WinHttpSetOption(Some(request.0), WINHTTP_OPTION_DISABLE_FEATURE, Some(&disable.to_ne_bytes())).map_err(|e| e.to_string())?;
+        let headers: Vec<u16> = "Content-Type: application/json\r\n".encode_utf16().collect();
+        let len = json.len() as u32;
+        WinHttpSendRequest(request.0, Some(&headers), Some(json.as_ptr().cast()), len, len, 0).map_err(|e| e.to_string())?;
+        WinHttpReceiveResponse(request.0, ptr::null_mut()).map_err(|e| e.to_string())?;
+        let mut status = 0u32;
+        let mut size = size_of::<u32>() as u32;
+        WinHttpQueryHeaders(request.0, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, PCWSTR::null(),
+            Some((&raw mut status).cast()), &mut size, &mut 0).map_err(|e| e.to_string())?;
+        if !(200..300).contains(&status) { return Err(format!("HTTP {status}")); }
+        Ok(())
+    }
 }
 
 /// An answered request: status 200 and ready to read. Field order = close order (request first).

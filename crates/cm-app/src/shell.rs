@@ -28,6 +28,64 @@ fn snapshot(c: &Console, ok: bool, error: Option<&str>) -> String {
         .unwrap_or(&c.config.focus_monitor);
     control::reply(ok, c.running.is_some(), launcher, focus, error)
 }
+
+/// Original clients wait for the launcher or a completed restore. Keep the senders on
+/// their own session so a later attempt cannot complete a previous start by mistake.
+#[derive(Default)]
+pub(crate) struct LegacySession {
+    active: bool,
+    restoring: bool,
+    starts: Vec<mpsc::Sender<String>>,
+    stops: Vec<mpsc::Sender<String>>,
+}
+
+impl LegacySession {
+    fn request(&mut self, cmd: Option<Command>, mode: &str, tx: mpsc::Sender<String>) {
+        match cmd {
+            Some(Command::Start) if !self.active && !self.restoring => self.starts.push(tx),
+            Some(Command::Stop) => self.stops.push(tx),
+            _ => {
+                let error = match cmd {
+                    None => Some("unknown command"),
+                    Some(Command::Start) if self.restoring => Some("console mode did not start"),
+                    _ => None,
+                };
+                let _ = tx.send(control::legacy_reply(self.active, self.restoring, mode, error));
+            }
+        }
+    }
+    pub fn running(&mut self, mode: &str) {
+        self.active = true;
+        for tx in self.starts.drain(..) {
+            let _ = tx.send(control::legacy_reply(true, false, mode, None));
+        }
+    }
+    pub fn restoring(&mut self) {
+        self.active = false;
+        self.restoring = true;
+    }
+    pub fn end(&mut self, mode: &str, restored: bool) {
+        for tx in self.starts.drain(..) {
+            let _ = tx.send(control::legacy_reply(false, false, mode, Some("console mode did not start")));
+        }
+        for tx in self.stops.drain(..) {
+            let _ = tx.send(control::legacy_reply(false, false, mode, (!restored).then_some("restore did not finish")));
+        }
+    }
+}
+
+fn answer_legacy(c: &mut Console, command: Option<Command>, tx: mpsc::Sender<String>) {
+    if let Some(r) = &mut c.running {
+        r.legacy.request(command, r.shell_launcher.mode(), tx);
+    } else {
+        let error = match command {
+            Some(Command::Start) => Some("console mode did not start"),
+            None => Some("unknown command"),
+            _ => None,
+        };
+        let _ = tx.send(control::legacy_reply(false, false, &c.config.fullscreen_mode, error));
+    }
+}
 pub fn starts_hidden(args: &[String], config: &cm_core::config::Config) -> bool {
     (args.iter().any(|a| a == "--tray") || config.start_in_tray)
         && !args
@@ -54,6 +112,10 @@ pub fn attach(
     };
     let tray_ok = tray.is_some();
     let (request_tx, requests) = mpsc::channel::<Request>();
+    let legacy = native::Pipe::legacy(request_tx.clone()).unwrap_or_else(|e| {
+        crate::startup_log(&format!("Controle 1.7: {e}"));
+        Vec::new()
+    });
     let pipe = match native::Pipe::start(request_tx) {
         Ok(p) => Some(p),
         Err(e) => {
@@ -85,7 +147,7 @@ pub fn attach(
         window.update(cx, |_, w, _| native::show_window(w)).ok();
     }
     cx.spawn(async move |cx| {
-        let (_pipe, tray) = (pipe, tray);
+        let (_pipe, _legacy, tray) = (pipe, legacy, tray);
         let mut initial = (command != Command::Show || !hidden).then_some(command);
         let mut exiting = false;
         let mut menu_fullscreen = None;
@@ -184,15 +246,15 @@ pub fn attach(
                 }
                 menu_fullscreen = None;
             }
-            let mut pending: Vec<(Option<Command>, Option<mpsc::Sender<String>>)> = requests
+            let mut pending: Vec<_> = requests
                 .try_iter()
-                .map(|r| (r.command, Some(r.response)))
+                .map(|r| (r.command, Some(r.response), r.legacy))
                 .collect();
-            pending.extend(tray_rx.try_iter().map(|c| (Some(c), None)));
+            pending.extend(tray_rx.try_iter().map(|c| (Some(c), None, false)));
             if let Some(c) = initial.take() {
-                pending.push((Some(c), None));
+                pending.push((Some(c), None, false));
             }
-            for (command, response) in pending {
+            for (command, response, legacy) in pending {
                 // Legacy Windows Home shortcuts can still bring the ordinary window forward.
                 let command = match command {
                     Some(Command::GamingHome) if !crate::gaming_home::ENABLED => Some(Command::Show),
@@ -215,12 +277,15 @@ pub fn attach(
                 }
                 let launcher_owns_home = command == Some(Command::GamingHome)
                     && console.read_with(cx, |c, _| c.running.as_ref().is_some_and(|run| run.use_fse));
-                let needs_front = !launcher_owns_home && matches!(
+                let duplicate_start = legacy && command == Some(Command::Start) && console.read_with(cx, |c, _| c.running.is_some());
+                let needs_front = !duplicate_start && !launcher_owns_home && matches!(
                     command,
                     Some(Command::Show | Command::GamingHome | Command::Start | Command::Menu)
                 );
                 console.update(cx, |c, cx| {
                     match command {
+                        Some(Command::Start) if legacy && !exiting && !duplicate_start => c.start_from_legacy(cx),
+                        Some(Command::Start) if duplicate_start => {}
                         Some(Command::Start) if !exiting => c.start_from_shell(cx),
                         Some(Command::GamingHome) if !exiting && c.running.is_none() => c.start_from_gaming_home(cx),
                         Some(Command::Stop | Command::Exit) => {
@@ -241,8 +306,9 @@ pub fn attach(
                     if needs_front {
                         c.app_in_front = true;
                     }
-                    // Mutation replies acknowledge dispatch; status reports the current engine state.
+                    // The 2.0 endpoint still acknowledges dispatch immediately.
                     if let Some(tx) = response {
+                        if legacy { return answer_legacy(c, command, tx); }
                         let _ = tx.send(snapshot(
                             c,
                             command.is_some(),
@@ -276,6 +342,41 @@ pub fn attach(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wakeon_waits_for_launch_and_restore_while_status_still_works() {
+        let mut session = LegacySession::default();
+        let mode = "playnite";
+        let ask = |s: &mut LegacySession, cmd| {
+            let (tx, rx) = mpsc::channel();
+            s.request(Some(cmd), mode, tx);
+            rx
+        };
+        let start = ask(&mut session, Command::Start);
+        assert!(start.try_recv().is_err());
+        assert_eq!(ask(&mut session, Command::Status).try_recv().unwrap(), control::legacy_reply(false, false, mode, None));
+        session.running(mode);
+        assert_eq!(start.try_recv().unwrap(), control::legacy_reply(true, false, mode, None));
+        assert_eq!(ask(&mut session, Command::Start).try_recv().unwrap(), control::legacy_reply(true, false, mode, None));
+        let stop = ask(&mut session, Command::Stop);
+        session.restoring();
+        assert!(stop.try_recv().is_err());
+        assert_eq!(ask(&mut session, Command::Status).try_recv().unwrap(), control::legacy_reply(false, true, mode, None));
+        session.end(mode, true);
+        assert_eq!(stop.try_recv().unwrap(), control::legacy_reply(false, false, mode, None));
+    }
+
+    #[test]
+    fn failed_start_and_failed_restore_dont_acknowledge_success() {
+        let mut session = LegacySession::default();
+        let (tx, rx) = mpsc::channel();
+        session.request(Some(Command::Start), "customApp", tx.clone());
+        session.request(Some(Command::Stop), "customApp", tx);
+        session.restoring();
+        session.end("customApp", false);
+        assert_eq!(rx.try_recv().unwrap(), control::legacy_reply(false, false, "customApp", Some("console mode did not start")));
+        assert_eq!(rx.try_recv().unwrap(), control::legacy_reply(false, false, "customApp", Some("restore did not finish")));
+    }
     #[test]
     fn preference_applies_only_to_normal_open_and_not_xbox_session() {
         assert_eq!(enter_fse_on_open(Some(Command::Show), true, false), crate::gaming_home::ENABLED);

@@ -4,6 +4,8 @@ Notas em português do Brasil; a versão em inglês (Estados Unidos) fica em `CH
 
 ## [Unreleased]
 
+- Na 2.0 Beta 3, Sistema → TV → Automação permite acionar webhooks ou arquivos locais ao iniciar a sessão e após restaurar o PC. O app pode aguardar a tela por até 120 segundos. A instalação principal volta a aceitar comandos locais da 1.7.1, como os do WakeOn. (#242)
+
 - Na 2.0, a saída HDMI da TV pode ser escolhida mesmo com a tela inativa. A lista é atualizada em Sessão e o app aguarda a saída ao ligar a TV. (#240)
 
 - A Beta 1 da 2.0 substitui a 1.7.1 instalada ao aceitar a atualização antecipada e apresenta as novidades na primeira abertura. A atualização da Alpha 2 mantém a instalação separada.

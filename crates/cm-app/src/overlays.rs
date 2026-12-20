@@ -259,8 +259,13 @@ impl Console {
                     }
                 }
             }
-            // the opening runs to the end (or rolls back by itself); nothing to cancel half-way
-            View::Launch { .. } => {}
+            View::Launch { .. } => {
+                if p == Pad::B && let Some(r) = self.running.as_mut().filter(|r| r.waiting_seconds > 0) {
+                    let _ = r.commands.send(crate::engine::Command::Stop);
+                    r.waiting_seconds = 0;
+                    self.sounds.play(Sound::Back);
+                }
+            }
             View::CardMenu { sel } => match p {
                 Pad::Up if sel > 0 => {
                     self.fse_launch_on_ready = false;
@@ -721,6 +726,7 @@ impl Console {
     }
 
     pub(crate) fn open_guide(&mut self, cx: &mut Context<Self>) {
+        if matches!(self.view, View::Launch { .. } | View::Confirm) { return; }
         if let Some(w) = self.window {
             if !matches!(self.view, View::Guide { .. }) {
                 self.guide_from_tray = w.update(cx, |_, win, _| !cm_platform::pad_win::window_visible(win)).unwrap_or(false);
@@ -817,6 +823,7 @@ impl Console {
             card_name: match &self.items[self.focus] { Item::Launcher(l) => l.name.to_string(), Item::Game(g, _) => g.name.clone(), Item::Welcome | Item::Add => String::new() },
             extras,
             tv: c.tv.clone(),
+            automation: c.session_automation.clone(),
         };
         let desk = crate::desk::pick(&self.paths.data_dir);
         let simulated = desk.simulated();
@@ -825,8 +832,10 @@ impl Console {
         let (shell_focus, shell_launcher) = (plan.focus.clone(), plan.launcher.clone());
         let usage_key = self.items[self.focus].usage_key();
         let handle = crate::engine::start(plan, desk, journal);
-        self.running = Some(crate::home::Running { use_fse, started: std::time::Instant::now(), commands: handle.commands, simulated, setup_key, shell_focus, shell_launcher });
+        self.running = Some(crate::home::Running { use_fse, started: std::time::Instant::now(), commands: handle.commands,
+            simulated, setup_key, shell_focus, shell_launcher, legacy: Default::default(), waiting_seconds: 0 });
         self.view = View::Launch { step: 0 };
+        self.toast = None;
         self.menu_anim += 1;
         self.sounds.play(Sound::Confirm);
         let window = self.window;
@@ -835,15 +844,27 @@ impl Console {
             use futures::StreamExt;
             use crate::engine::Event;
             while let Some(ev) = events.next().await {
-                let ended = matches!(ev, Event::Ended(_) | Event::Failed(_));
+                let restore_failed = matches!(ev, Event::RestoreFailed(_));
+                let ended = restore_failed || matches!(ev, Event::Ended(_) | Event::Failed(_));
                 let running = matches!(ev, Event::Running);
                 let confirm = if let Event::Confirm(rect) = &ev { Some(*rect) } else { None };
                 let mut return_to_pc = false;
                 let _ = this.update(cx, |c, cx| {
                     match ev {
+                        Event::ActionFailed(error) => c.show_toast(crate::tv::action_error(error), cx),
+                        Event::Waiting(seconds) => {
+                            if let Some(r) = &mut c.running { r.waiting_seconds = seconds; }
+                        }
+                        Event::Restoring => {
+                            if let Some(r) = &mut c.running {
+                                r.waiting_seconds = 0;
+                                r.legacy.restoring();
+                            }
+                        }
                         Event::Step(n) => c.view = View::Launch { step: n + 1 },
                         Event::Confirm(_) => { c.view = View::Confirm; c.app_in_front = true; }
                         Event::Running => {
+                            if let Some(r) = &mut c.running { r.legacy.running(r.shell_launcher.mode()); }
                             if let Some(key) = usage_key.as_ref().filter(|_| !simulated) {
                                 let sessions = c.config.launcher_usage.entry(key.clone()).or_default();
                                 *sessions = sessions.saturating_add(1);
@@ -852,9 +873,11 @@ impl Console {
                         }
                         Event::Hdr(state) => c.session_hdr = state,
                         Event::Vrr(state) => c.session_vrr = state,
-                        Event::Ended(why) | Event::Failed(why) => {
+                        Event::Ended(why) | Event::Failed(why) | Event::RestoreFailed(why) => {
                             // the engine already worded it in the language in use (a custom app by its card's name)
-                            c.running = None;
+                            if let Some(mut r) = c.running.take() {
+                                r.legacy.end(r.shell_launcher.mode(), !restore_failed);
+                            }
                             return_to_pc = c.return_to_pc_pending;
                             c.session_hdr = None;
                             c.session_vrr = None;
@@ -1117,10 +1140,19 @@ impl Console {
     pub(crate) fn setup_text(&self, section: usize, row: usize) -> String { shown(&self.setup_raw(section, row)).into_owned() }
 
     pub(crate) fn launch_view(&self, ui: &Ui, step: usize) -> Div {
+        let status = match self.running.as_ref() {
+            Some(r) if r.waiting_seconds > 0 => tf("Aguardando a tela de jogo · {0} s", &[&r.waiting_seconds]),
+            Some(r) if r.simulated => t("Simulação: nesta beta as telas, o áudio e o HDR ainda não mudam").to_owned(),
+            _ => t("Preparando a sessão").to_owned(),
+        };
         let hdr = if matches!(self.session[1].rows[2].value, Value::Toggle(true)) { format!(" · {}", t("HDR ligado")) } else { String::new() };
         let opening = if matches!(self.items[self.focus], Item::Game(..)) { tf("Abrindo {0} pelo Steam Big Picture", &[&self.item_name()]) } else { tf("Abrindo {0}", &[&self.item_name()]) };
         let steps = [
-            tf("{0} como tela de jogo · {1} · {2}", &[&self.setup_text(0, 0), &crate::home::short_res(&self.setup_raw(1, 0)), &self.setup_text(1, 1)]),
+            if self.running.as_ref().is_some_and(|r| r.waiting_seconds > 0) {
+                t("Detectar a tela de jogo salva").to_owned()
+            } else {
+                tf("{0} como tela de jogo · {1} · {2}", &[&self.setup_text(0, 0), &crate::home::short_res(&self.setup_raw(1, 0)), &self.setup_text(1, 1)])
+            },
             tf("Outras telas: {0}", &[&self.setup_text(0, 1).to_lowercase()]),
             format!("{}{hdr}", tf("Áudio: {0}", &[&self.setup_text(2, 0)])),
             opening,
@@ -1142,7 +1174,7 @@ impl Console {
             .child(list)
             .child(div().absolute().top(ui.u(60.)).left_0().w_full().flex().justify_center()
                 .child(div().px(ui.u(24.)).py(ui.u(12.)).rounded_full().bg(color::panel()).text_size(ui.u(20.)).text_color(color::mute())
-                    .child(if self.running.as_ref().is_some_and(|r| r.simulated) { t("Simulação: nesta beta as telas, o áudio e o HDR ainda não mudam") } else { t("Preparando a sessão") })))
+                    .child(SharedString::from(status))))
     }
 
     pub(crate) fn guide_view(&self, ui: &Ui, sel: usize, entering: bool, cx: &mut Context<Self>) -> gpui::AnyElement {
@@ -1238,6 +1270,8 @@ impl Console {
     pub(crate) fn overlay_hints(&self) -> Option<(Vec<(Pad, Glyph, &'static str)>, Vec<(Pad, Glyph, &'static str)>)> {
         Some(match self.view {
             View::Home | View::Tour { .. } => return None,
+            View::Launch { .. } if self.running.as_ref().is_some_and(|r| r.waiting_seconds > 0) =>
+                (vec![(Pad::B, Glyph::Text("B"), t("Cancelar"))], vec![]),
             View::Launch { .. } => (vec![], vec![]),
             View::Confirm => (vec![], vec![]),
             View::CardMenu { .. } => (vec![(Pad::B, Glyph::Text("B"), t("Fechar"))], vec![(Pad::A, Glyph::Text("A"), t("Selecionar"))]),

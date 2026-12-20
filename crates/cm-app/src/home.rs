@@ -24,6 +24,8 @@ pub enum View { Home, CardMenu { sel: usize }, Moving, Guide { sel: usize }, Lau
 
 /// A running console session, as the UI sees it.
 pub struct Running {
+    pub(crate) legacy: crate::shell::LegacySession,
+    pub waiting_seconds: u64,
     pub use_fse: bool,
     pub started: std::time::Instant,
     pub commands: std::sync::mpsc::Sender<crate::engine::Command>,
@@ -336,6 +338,18 @@ impl Console {
         self.start_launch(cx);
     }
 
+    /// WakeOn uses the saved 1.x launcher, even when a different card currently has focus.
+    pub(crate) fn start_from_legacy(&mut self, cx: &mut Context<Self>) {
+        let custom = cm_core::custom_apps::selected(&self.config.custom_apps, &self.config.custom_app_id);
+        let Some(index) = self.items.iter().position(|item| match item {
+            Item::Launcher(l) => l.kind.mode() == self.config.fullscreen_mode &&
+                l.custom_id.as_ref().is_none_or(|id| custom.is_some_and(|app| id == &app.id)),
+            _ => false,
+        }) else { return };
+        self.set_focus(index, cx);
+        self.start_launch(cx);
+    }
+
     pub(crate) fn start_from_shell(&mut self, cx: &mut Context<Self>) {
         if self.running.is_none() && matches!(self.items[self.focus], Item::Welcome) {
             let Some(launcher) = self.items.iter().position(|item| matches!(item, Item::Launcher(_))) else { return };
@@ -592,7 +606,7 @@ impl Console {
         }
         if self.custom_editor.is_some() { let editor = self.custom_editor_view(&ui, cx); return stage.child(self.background(&ui, true, false)).child(editor).children(self.toast_view(&ui)); }
         match self.view {
-            View::Launch { step } => return stage.child(self.background(&ui, false, false)).child(self.launch_view(&ui, step)).child(self.hints(&ui, cx)),
+            View::Launch { step } => return stage.child(self.background(&ui, false, false)).child(self.launch_view(&ui, step)).child(self.hints(&ui, cx)).children(self.toast_view(&ui)),
             View::Guide { sel } => { let g = self.guide_view(&ui, sel, true, cx); return stage.child(g).child(self.hints(&ui, cx)).children(self.toast_view(&ui)); }
             View::Confirm => return stage.child(self.confirm_view(&ui, cx)),
             _ => {}

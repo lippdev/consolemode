@@ -205,12 +205,14 @@ impl Hardware {
     pub fn fill(&self, sections: &mut [Section], c: &Config) {
         self.fill_audio(sections, c);
         if self.screens.is_empty() { return; }
-        let focus = self.screen(&c.focus_monitor).map(|s| s.id.clone()).unwrap_or_default();
+        let saved_offline = c.is_session_ready() && self.screen(&c.focus_monitor).is_none();
+        let focus = self.screen(&c.focus_monitor).map(|s| s.id.clone()).unwrap_or_else(|| c.focus_monitor.clone());
         let mode = c.monitor_modes.get(&focus).cloned();
         for row in sections.iter_mut().flat_map(|s| s.rows.iter_mut()) {
             row.value = match row.title {
                 "Tela de jogo" => {
-                    let mut o: Vec<&'static str> = if focus.is_empty() { vec![n("Escolha a tela")] } else { vec![] };
+                    let mut o: Vec<&'static str> = if saved_offline { vec![n("Tela salva")] }
+                        else if focus.is_empty() { vec![n("Escolha a tela")] } else { vec![] };
                     o.extend(self.screens.iter().map(|s| s.label));
                     let i = o.iter().position(|l| self.screen(&focus).is_some_and(|s| s.label == *l)).unwrap_or(0);
                     Value::Choice(o, i)
@@ -221,12 +223,18 @@ impl Hardware {
                 }
                 "Resolução" => {
                     let mut o = vec![KEEP];
+                    if saved_offline && let Some(m) = &mode {
+                        o.push(crate::settings::intern(&format!("{} × {}", m.width, m.height)));
+                    }
                     o.extend(self.resolutions(&focus).into_iter().map(|(w, h)| leak(format!("{w} × {h}"))));
                     let i = mode.as_ref().and_then(|m| o.iter().position(|l| *l == format!("{} × {}", m.width, m.height))).unwrap_or(0);
                     Value::Choice(o, i)
                 }
                 "Taxa de atualização" => {
                     let mut o = vec![KEEP];
+                    if saved_offline && let Some(m) = &mode && m.frequency > 0 {
+                        o.push(crate::settings::intern(&format!("{} Hz", m.frequency)));
+                    }
                     if let Some(m) = &mode { o.extend(self.rates(&focus, m.width, m.height).into_iter().map(|r| leak(format!("{r} Hz")))); }
                     let i = mode.as_ref().and_then(|m| o.iter().position(|l| *l == format!("{} Hz", m.frequency))).unwrap_or(0);
                     Value::Choice(o, i)
@@ -292,7 +300,8 @@ impl Hardware {
 
     /// The name shown for the game screen ("TV LG"), or a hint when none is chosen.
     pub fn focus_label(&self, c: &Config) -> String {
-        self.screen(&c.focus_monitor).map(|s| s.label.split(" · ").next().unwrap_or(s.label).to_string()).unwrap_or_else(|| n("Escolha em Sessão").into())
+        self.screen(&c.focus_monitor).map(Screen::name).unwrap_or_else(||
+            if c.is_session_ready() { n("Tela salva") } else { n("Escolha em Sessão") }).into()
     }
 
 }
@@ -398,6 +407,21 @@ mod tests {
         assert!(c.hide_monitors.is_empty());
         h.set_role("A", Role::Off, &mut c);
         assert_eq!(c.hide_monitors, vec!["A".to_string()]);
+    }
+
+    #[test]
+    fn saved_projector_keeps_its_mode_while_disconnected() {
+        let h = hw();
+        let mut c = Config::default();
+        let mut s = settings::session();
+        c.focus_monitor = "projector".into();
+        c.monitor_modes.insert(c.focus_monitor.clone(), DisplayMode { width: 3840, height: 2160, frequency: 60 });
+        h.fill(&mut s, &c);
+        assert_eq!(h.focus_label(&c), "Tela salva");
+        assert_eq!(row(&mut s, "Tela de jogo").text(), Some("Tela salva"));
+        assert_eq!(row(&mut s, "Resolução").text(), Some("3840 × 2160"));
+        assert_eq!(row(&mut s, "Taxa de atualização").text(), Some("60 Hz"));
+        assert_eq!(row(&mut s, "Outras telas").text(), Some(OTHERS_ON));
     }
 
     #[test]

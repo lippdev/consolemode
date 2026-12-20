@@ -6,6 +6,16 @@ Como testar em build de desenvolvimento: `dotnet build src/ConsoleMode -c Debug 
 
 > **Desde a 1.7.0 o app só tem a interface Console.** Itens antigos deste roteiro que falam da interface Desktop, de "Ajustes" ou do "modo PC" valem para a aba **Sistema** (ou não se aplicam mais, como o botão "Modo desktop" e a opção Interface). O roteiro da interface única e do tour está em "Interface única e tour guiado", no fim.
 
+## 2.0 Beta 3 — Projetor, automação e WakeOn (#242)
+
+- [ ] Com o projetor ligado, escolher a tela de jogo em Sessão. Fechar e reabrir com o projetor desligado. Confirmar que as ações e a espera adicional começam desligadas em um perfil antigo.
+- [ ] Em Sistema → TV → Automação, configurar um webhook de início do Home Assistant que liga o projetor por infravermelho. Testar cada ação em separado. Conferir um único POST por teste, sem abrir o iniciador nem trocar de tela.
+- [ ] Configurar uma espera de 120 segundos e abrir pelo controle. Acompanhar a contagem. Conferir que a mesa continua utilizável e a sessão prossegue assim que o Windows reconhece o projetor. Conferir áudio HDMI, HDR e confirmação de imagem.
+- [ ] Repetir pelo WakeOn na instalação principal. Consultar status durante a espera, depois de abrir e ao voltar. Conferir que o iniciador salvo abre uma vez. Na instalação paralela, a 1.7.1 continua dona do canal original.
+- [ ] Cancelar com B, Esc e o botão na tela. Repetir sem ligar o projetor e com espera de 15 segundos. Conferir a restauração, a ausência do iniciador e a ação de saída depois da restauração.
+- [ ] Testar o encerramento normal pelo menu e ao fechar o iniciador. Confirmar que o comando de saída dispara uma vez com o PC restaurado. Conferir também com o controle de TV por ADB ativado.
+- [ ] Testar um script local confiável em uma pasta com espaços, uma URL inválida e um webhook indisponível. Verificar o aviso nos testes e a ausência de URLs e tokens no registro, diagnóstico e diário de recuperação. Limpar os campos, salvar e reabrir para confirmar que as ações foram desativadas.
+
 ## 2.0 — Áudio HDMI com a TV inativa (#240)
 
 - [ ] Com a TV já usada por HDMI e desativada nas telas do Windows, abrir Sessão → Som. Verificar a indicação de saída inativa e uma única opção para registros antigos da mesma TV e adaptador.

@@ -169,6 +169,13 @@ pub fn system() -> Vec<Category> {
                 r(tv::STANDBY_ROW, "Depois que as telas da mesa voltam.", Value::Toggle(false)),
                 r(tv::RESTORE_ROW, "Um comando de shell do Android enviado quando as telas da mesa voltam, antes da espera. Ex.: input keyevent 3 (tela inicial). Vazio = nenhum.", Value::Link(None)),
             ]},
+            Section { title: "Automação", rows: vec![
+                r(tv::START_ACTION, tv::ACTION_HELP, Value::Link(None)),
+                r(tv::WAIT_ROW, "O jogo abre assim que o Windows detectar a tela escolhida. Use uma espera maior para projetores.", choice(&tv::WAITS)),
+                r(tv::STOP_ACTION, tv::ACTION_HELP, Value::Link(None)),
+                r(tv::TEST_START, tv::TEST_HELP, Value::Link(None)),
+                r(tv::TEST_STOP, tv::TEST_HELP, Value::Link(None)),
+            ]},
         ]},
         Category { icon: glyph::POWER, title: "Inicialização", desc: "Como o Console Mode abre junto com o Windows.", sections: vec![
             Section { title: "Inicialização", rows: vec![
@@ -512,7 +519,10 @@ impl Console {
         let r = &sections[section].rows[row];
         let (title, value) = (r.title, r.value.clone());
         if let Some(action) = gaming_home_settings::Action::for_row(title) { return self.change_gaming_home(action, cx); }
-        if tv::TEXT_ROWS.contains(&title) || title == tv::TEST_ROW { let desc = r.desc; return self.tv_row_pressed(title, desc, cx); }
+        if tv::TEXT_ROWS.contains(&title) || title == tv::TEST_ROW || tv::action(title).is_some() {
+            let desc = r.desc;
+            return self.tv_row_pressed(title, desc, cx);
+        }
         if title == INTRO_PREVIEW_ROW { return self.preview_intro(cx); }
         if title == crate::wake::WAKE_ROW { return self.wake_row_pressed(cx); }
         match title {

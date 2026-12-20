@@ -156,7 +156,9 @@ impl Console {
     fn finish_custom_editor(&mut self, save: bool, cx: &mut Context<Self>) {
         let tv_row = self.custom_editor.as_ref().and_then(|e| e.tv.map(|(title, _)| (title, e.text.clone())));
         if let Some((title, text)) = tv_row.filter(|_| save) {
-            self.tv_text_saved(title, &text);
+            if let Err(error) = self.tv_text_saved(title, &text) {
+                return self.show_toast(error, cx);
+            }
         } else if save {
             let Some(edit) = &self.custom_editor else { return };
             let mut config = self.config.clone();
@@ -179,6 +181,7 @@ impl Console {
         match e.keystroke.key.as_str() {
             "escape" => self.finish_custom_editor(false, cx),
             "enter" => self.finish_custom_editor(true, cx),
+            "backspace" if e.keystroke.modifiers.control => edit.text.clear(),
             "backspace" => { edit.text.pop(); }
             "v" if e.keystroke.modifiers.control => { if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) { edit.text.extend(text.chars().filter(|c| !c.is_control())); } }
             _ => if let Some(ch) = &e.keystroke.key_char { if !e.keystroke.modifiers.control && !e.keystroke.modifiers.alt { edit.text.push_str(ch); } },
@@ -213,6 +216,14 @@ impl Console {
 
     pub(crate) fn custom_editor_view(&self, ui: &Ui, cx: &mut Context<Self>) -> Div {
         let edit = self.custom_editor.as_ref().unwrap();
+        // A webhook can be much longer than the keyboard. Keep the caret and buttons on screen.
+        let value = if edit.tv.is_some_and(|(title, _)| crate::tv::action(title).is_some()) {
+            let tail = edit.text.char_indices().rev().nth(53);
+            match tail {
+                Some((at, _)) if at > 0 => format!("…{}│", &edit.text[at..]),
+                _ => format!("{}│", edit.text),
+            }
+        } else { format!("{}│", edit.text) };
         let mut labels: Vec<String> = KEYS.chars().map(|c| if c == ' ' { t("Espaço").into() } else { c.to_string() }).collect();
         labels.extend([t("Apagar").into(), t("Salvar").into(), t("Cancelar").into()]);
         let mut grid = div().flex().flex_col().gap(ui.u(8.));
@@ -228,7 +239,7 @@ impl Console {
             .child(div().w(ui.u(940.)).p(ui.u(40.)).rounded(ui.u(18.)).bg(color::panel()).flex().flex_col().gap(ui.u(22.))
                 .child(div().text_size(ui.u(32.)).font_family(cm_ui::FONT).child(match edit.tv { Some((title, _)) => t(title), None if edit.watch => t("Processo a acompanhar"), None => t("Argumentos") }))
                 .child(div().text_size(ui.u(22.)).child(if let Some((_, desc)) = edit.tv { t(desc) } else if edit.watch { t("Vazio acompanha o executável aberto. Informe o nome, por exemplo: jogo.exe.") } else { t("Argumentos enviados ao aplicativo. Vazio abre sem argumentos.") }))
-                .child(div().min_h(ui.u(60.)).p(ui.u(14.)).bg(color::white(0.08)).text_size(ui.u(24.)).child(SharedString::from(format!("{}│", edit.text))))
+                .child(div().min_h(ui.u(60.)).p(ui.u(14.)).bg(color::white(0.08)).text_size(ui.u(24.)).child(SharedString::from(value)))
                 .child(grid).child(div().text_size(ui.u(18.)).child(t("Controle: direcional e A · B cancela. Teclado: digite, Enter salva, Esc cancela."))))
     }
 }

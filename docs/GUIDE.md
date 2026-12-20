@@ -51,7 +51,19 @@ Changing the main display can make Windows reshuffle the desktop icons. **Put de
 
 **Per-game profiles** give each Steam game its own resolution, HDR, FPS limit and audio output. With the game running, open the session menu and pick **Game profile → Save the current settings for…**: whatever the game screen uses at that moment is saved. Next time that game starts during a session, Console Mode applies it, and when the game closes the screen goes back to how it was. The game is detected from Steam, whether it was opened from Big Picture, Playnite or the Xbox app. The saved profiles are listed in System → When entering console mode → **Per-game profiles**, where you can delete them.
 
+## Session automation in 2.0 Beta 3
+
+With the projector on, choose the game screen in **Session → Screens**. In **System → TV → Automation**, paste a Home Assistant webhook URL into **When the session starts**. For an infrared projector, have Home Assistant send the power command when it receives that webhook. ADB TV control is independent.
+
+Choose a timeout of **15, 30, 60, 90 or 120 seconds**. Console Mode keeps the other displays on and proceeds as soon as Windows detects the saved screen. Press **B** or **Esc** to cancel. The extra wait and both actions are off by default.
+
+Each action takes an HTTP or HTTPS URL or the full path to a trusted local file. The POST sends `{"event":"start"}` or `{"event":"stop"}`. Scripts (`.cmd`, `.bat`, `.ps1`) have 10 seconds to finish. An `.exe` can stay open. Files receive the event in `CONSOLEMODE_EVENT`. Use **Ctrl+V** to paste and **Ctrl+Backspace** to clear. Save a blank field to disable the action. Your Windows account protects the saved values.
+
+The test buttons run real actions without opening a session. **After restoring the desktop** also runs on cancellation if a start action was configured. If restoration is incomplete, the app skips the exit action and never replays scripts on recovery.
+
 ## Local control API
+
+In Beta 3, the main installation (`ConsoleMode.exe`) serves the 1.7.1 endpoint. The parallel installation keeps only `ConsoleMode2Alpha.Control`. Allow enough time in the client for projector startup and image confirmation. You can send `status` and `stop` over another connection while `start` is pending.
 
 `consolemode://` links fire and forget. Tools that need an answer — a remote-control agent running as a Windows service, a Stream Deck plugin showing whether console mode is on — can use the named pipe `\\.\pipe\ConsoleMode.Control` while the app is running: send one JSON line, get one back.
 

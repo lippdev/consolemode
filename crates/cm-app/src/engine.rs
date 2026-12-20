@@ -12,11 +12,12 @@ use std::{
 };
 
 use cm_core::{
-    config::DisplayMode,
+    config::{DisplayMode, SessionAutomation},
     session::{self, Journal, Launcher},
     tv::{TvControl, TvRestore},
 };
 use futures::channel::mpsc as fmpsc;
+use cm_platform::automation::{self, Trigger};
 
 use crate::{i18n::{t, tf}, startup_log as log, video};
 
@@ -30,6 +31,9 @@ pub trait Desk: Send {
     /// Saves the current display configuration somewhere `restore` can read it; returns where.
     fn backup(&mut self) -> Result<String, String>;
     fn restore(&mut self, backup: &str) -> Result<(), String>;
+    fn screen_ready(&mut self, _id: &str) -> bool { true }
+    // Only the real desk is allowed to contact devices or run local programs.
+    fn automate(&mut self, _stored: &str, _event: Trigger) -> Result<(), automation::Error> { Ok(()) }
     /// Turns the game screen on (if needed) and makes it the primary one.
     fn focus(&mut self, id: &str) -> Result<(), String>;
     fn hide(&mut self, ids: &[String]) -> Result<(), String>;
@@ -57,9 +61,13 @@ pub trait Desk: Send {
 
 /// Changes nothing: logs each step. Used until the real desk is tested on the owner's PC.
 #[derive(Default)]
-pub struct SimulatedDesk { hdr: bool, vrr: Option<String> }
+pub struct SimulatedDesk { hdr: bool, vrr: Option<String>, first_probe: Option<Instant> }
 
 impl Desk for SimulatedDesk {
+    fn screen_ready(&mut self, _: &str) -> bool {
+        let delay = std::env::var("CM2_SIMULATED_SCREEN_DELAY_MS").ok().and_then(|s| s.parse().ok()).unwrap_or(0);
+        self.first_probe.get_or_insert_with(Instant::now).elapsed() >= Duration::from_millis(delay)
+    }
     fn backup(&mut self) -> Result<String, String> { log("sessão (simulada): backup das telas"); Ok("simulated".into()) }
     fn restore(&mut self, _: &str) -> Result<(), String> { log("sessão (simulada): telas restauradas"); Ok(()) }
     fn focus(&mut self, id: &str) -> Result<(), String> { log(&format!("sessão (simulada): tela de jogo {id}")); Ok(()) }
@@ -103,10 +111,15 @@ pub struct Plan {
     pub card_name: String,
     /// Turning the TV on and to the PC's input (config `tv`).
     pub tv: TvControl,
+    pub automation: SessionAutomation,
 }
 
 #[derive(Debug)]
 pub enum Event {
+    ActionFailed(automation::Error),
+    /// Remaining discovery time. Zero clears the countdown before switching displays.
+    Waiting(u64),
+    Restoring,
     /// Step `n` of the opening is done (0 screen, 1 other screens, 2 audio/HDR, 3 launcher).
     Step(usize),
     /// Asks "can you see this?" on the game screen (its rectangle in pixels, to put the window there); answer
@@ -119,6 +132,7 @@ pub enum Event {
     Running,
     Ended(String),
     Failed(String),
+    RestoreFailed(String),
 }
 
 /// `SetFps`: the session menu's FPS panel (0 = no limit), applied through RTSS right away.
@@ -137,6 +151,44 @@ pub fn start(plan: Plan, desk: Box<dyn Desk>, journal: PathBuf) -> Handle {
     Handle { events: erx, commands: ctx }
 }
 
+fn wait_for_screen(
+    timeout: Duration, mut ready: impl FnMut() -> bool, rx: &mpsc::Receiver<Command>,
+    mut progress: impl FnMut(u64),
+) -> Result<(), String> {
+    let deadline = Instant::now() + timeout;
+    let mut last = 0;
+    loop {
+        if matches!(rx.try_recv(), Ok(Command::Stop) | Err(mpsc::TryRecvError::Disconnected)) {
+            return Err(t("Sessão encerrada").into());
+        }
+        if timeout.is_zero() || ready() {
+            if last != 0 { progress(0); }
+            return Ok(());
+        }
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(tf("O Windows não detectou a tela de jogo em {0} s.", &[&timeout.as_secs()]));
+        }
+        let seconds = left.as_secs() + u64::from(left.subsec_nanos() > 0);
+        if last != seconds { progress(seconds); last = seconds; }
+        match rx.recv_timeout(left.min(Duration::from_millis(300))) {
+            Ok(Command::Stop) | Err(mpsc::RecvTimeoutError::Disconnected) => return Err(t("Sessão encerrada").into()),
+            _ => {}
+        }
+    }
+}
+
+fn run_action(desk: &mut dyn Desk, stored: &str, event: Trigger) -> Result<(), automation::Error> {
+    if stored.is_empty() { return Ok(()); }
+    let action = match event { Trigger::Start => "início", Trigger::Stop => "saída" };
+    let result = desk.automate(stored, event);
+    match &result {
+        Ok(()) => log(&format!("automação: {action} concluída")),
+        Err(e) => log(&format!("automação: falha na ação de {action} ({e:?})")),
+    }
+    result
+}
+
 fn run(plan: Plan, mut desk: Box<dyn Desk>, journal_path: PathBuf, tx: fmpsc::UnboundedSender<Event>, rx: mpsc::Receiver<Command>) {
     let send = |e: Event| { let _ = tx.unbounded_send(e); };
     log(&format!("sessão: início, foco={}, esconder={:?}, iniciador={}", plan.focus, plan.hide, plan.launcher.mode()));
@@ -146,7 +198,7 @@ fn run(plan: Plan, mut desk: Box<dyn Desk>, journal_path: PathBuf, tx: fmpsc::Un
 
     // Never overwrite an unfinished (or unreadable) recovery record.
     if journal_path.try_exists().unwrap_or(true) {
-        return send(Event::Failed(t("Reabra o Console Mode para concluir a restauração da sessão").into()));
+        return send(Event::RestoreFailed(t("Reabra o Console Mode para concluir a restauração da sessão").into()));
     }
 
     let needs_fse = plan.use_fse && !desk.simulated() && crate::gaming_home::active() != Some(true);
@@ -163,21 +215,29 @@ fn run(plan: Plan, mut desk: Box<dyn Desk>, journal_path: PathBuf, tx: fmpsc::Un
     // icons and pointer are read before the screens change, and go in the journal with the rest
     let data_dir = journal_path.parent().unwrap_or(std::path::Path::new(".")).to_path_buf();
     let mut side = Side::new(plan.extras.clone(), desk.simulated(), &data_dir, plan.launcher == Launcher::Xbox, plan.steam_game);
-    side.snapshot(desk.as_mut(), &plan.focus, &mut journal);
+    side.snapshot(&mut journal);
     // the TV's going-back step goes in the journal before the TV is touched, so a crash still does it
     journal.tv = plan.tv.restore_step();
     if let Err(e) = session::write_journal(&journal_path, &journal) {
         return send(Event::Failed(tf("Não deu para gravar o diário da sessão ({0}); nada foi alterado", &[&e])));
     }
-    side.hide_icons(&journal);
+    // An unavailable integration must not prevent play if the screen is already usable.
+    if let Err(e) = run_action(desk.as_mut(), &plan.automation.on_start, Trigger::Start) {
+        send(Event::ActionFailed(e));
+    }
     // wake the TV and switch it to the PC first, so the game screen is there when it is turned on
     if plan.tv.is_enabled() { desk.tv_on(&plan.tv, &data_dir); }
 
     // 2. the desk; any failure from here on puts it back
     let undo = |desk: &mut Box<dyn Desk>, journal: &mut Journal, side: &mut Side, why: String| {
-        finish_session(desk.as_mut(), side, journal, &journal_path, &plan, false);
-        send(Event::Failed(why));
+        send(Event::Restoring);
+        send(finish_session(desk.as_mut(), side, journal, &journal_path, &plan, Err(why)));
     };
+    if let Err(e) = wait_for_screen(plan.automation.wait(), || desk.screen_ready(&plan.focus), &rx,
+        |seconds| send(Event::Waiting(seconds))) {
+        return undo(&mut desk, &mut journal, &mut side, e);
+    }
+    side.hide_icons(&journal);
     if let Err(e) = desk.focus(&plan.focus) { return undo(&mut desk, &mut journal, &mut side, tf("A tela de jogo não ligou: {0}", &[&e])); }
     send(Event::Step(0));
     if !plan.hide.is_empty() { if let Err(e) = desk.hide(&plan.hide) { return undo(&mut desk, &mut journal, &mut side, tf("Não deu para desligar as outras telas: {0}", &[&e])); } }
@@ -242,7 +302,7 @@ fn run(plan: Plan, mut desk: Box<dyn Desk>, journal_path: PathBuf, tx: fmpsc::Un
     let mut watch = Watch::new(&plan.launcher, &plan.card_name);
     match &plan.launcher {
         Launcher::BigPicture => {
-            if !cm_platform::launch::start_big_picture() && plan.use_fse {
+            if !cm_platform::launch::start_big_picture() {
                 return undo(&mut desk, &mut journal, &mut side, tf("Não deu para abrir {0}", &[&plan.card_name]));
             }
             if let Some(id) = plan.steam_game { std::thread::sleep(Duration::from_millis(1500)); cm_platform::launch::open(&format!("steam://rungameid/{id}")); }
@@ -260,7 +320,7 @@ fn run(plan: Plan, mut desk: Box<dyn Desk>, journal_path: PathBuf, tx: fmpsc::Un
             } else {
                 cm_platform::launch::open("playnite://playnite/start")
             };
-            if !started && plan.use_fse {
+            if !started {
                 return undo(&mut desk, &mut journal, &mut side, tf("Não deu para abrir {0}", &[&plan.card_name]));
             }
         }
@@ -303,12 +363,13 @@ fn run(plan: Plan, mut desk: Box<dyn Desk>, journal_path: PathBuf, tx: fmpsc::Un
         side.tick(desk.as_mut(), &mut journal, &journal_path, &plan.focus, watch.appeared);
     };
     log(&format!("sessão: fim ({reason}); restaurando"));
-    finish_session(desk.as_mut(), &mut side, &mut journal, &journal_path, &plan, true);
-    send(Event::Ended(reason));
+    send(Event::Restoring);
+    send(finish_session(desk.as_mut(), &mut side, &mut journal, &journal_path, &plan, Ok(reason)));
 }
 
 /// Ends the session: a game profile still in effect is undone, then everything is put back.
-fn finish_session(desk: &mut dyn Desk, side: &mut Side, journal: &mut Journal, journal_path: &std::path::Path, plan: &Plan, launcher_started: bool) {
+fn finish_session(desk: &mut dyn Desk, side: &mut Side, journal: &mut Journal, journal_path: &Path, plan: &Plan, outcome: Result<String, String>) -> Event {
+    let launcher_started = outcome.is_ok();
     // JoyChromium opened from the menu leaves full screen and stays as a window (1.7: first thing of the restore)
     crate::helper_apps::session_ended();
     side.finish(desk, journal, journal_path, &plan.focus);
@@ -316,12 +377,26 @@ fn finish_session(desk: &mut dyn Desk, side: &mut Side, journal: &mut Journal, j
         sim: desk.simulated(), data_dir: side.data_dir(), big_picture: launcher_started && plan.launcher == Launcher::BigPicture,
         steam_to_tray: plan.close_steam_on_restore, parks: side.parks(), counter: side.counter(),
     };
-    restore(desk, journal, journal_path, &r);
+    if !restore(desk, journal, journal_path, &r) {
+        return Event::RestoreFailed(t("Reabra o Console Mode para concluir a restauração da sessão").into());
+    }
+    // Also pair a start action with a stop on cancellation. Never replay scripts after a crash
+    // or turn off a projector while Windows still needs the display to recover.
+    let exit_action = if launcher_started || !plan.automation.on_start.is_empty() {
+        run_action(desk, &plan.automation.on_stop, Trigger::Stop)
+    } else { Ok(()) };
+    match outcome {
+        Ok(reason) => Event::Ended(match exit_action {
+            Ok(()) => reason,
+            Err(e) => crate::tv::action_error(e).into(),
+        }),
+        Err(why) => Event::Failed(why),
+    }
 }
 
 /// Puts the desk back as the journal says; the journal is deleted only when that worked.
 /// Same order as 1.7: Big Picture and Steam's window, HDR, screens, audio, then icons, pointer, RTSS.
-pub fn restore(desk: &mut dyn Desk, j: &Journal, journal_path: &std::path::Path, r: &Restore) {
+fn restore(desk: &mut dyn Desk, j: &Journal, journal_path: &Path, r: &Restore) -> bool {
     if r.big_picture {
         if !cm_platform::launch::close_big_picture(6000) { log("restauração: Big Picture não fechou"); }
         session_extras::steam_to_tray(r.steam_to_tray, r.sim);
@@ -333,13 +408,13 @@ pub fn restore(desk: &mut dyn Desk, j: &Journal, journal_path: &std::path::Path,
             && cm_platform::fse_win::restore_session_home(home.previous.as_deref())
                 .map_err(|error| log(&format!("restauração: a Home anterior não voltou: {error}"))).is_ok()));
         (fse_restored, home_restored)
-    });
+    })
 }
 
 fn restore_with_fse(
     desk: &mut dyn Desk, j: &Journal, journal_path: &Path, r: &Restore,
     restore_fse: impl FnOnce(bool, Option<&session::FseHomeRestore>) -> (bool, bool),
-) {
+) -> bool {
     let (fse_restored, home_restored) = restore_fse(j.exit_fse, j.fse_home.as_ref());
     let (hdr_on_restored, hdr_off_restored) = video::restore_hdr(desk, j);
     let vrr_restored = video::restore_vrr(desk, j);
@@ -366,8 +441,12 @@ fn restore_with_fse(
             }
             if complete { log("restauração: concluída"); }
             else { log("restauração: o diário fica para a próxima abertura"); }
+            complete
         }
-        Err(error) => log(&format!("restauração: não foi possível atualizar o diário ({error}); preservando o backup")),
+        Err(error) => {
+            log(&format!("restauração: não foi possível atualizar o diário ({error}); preservando o backup"));
+            false
+        }
     }
 }
 
@@ -485,6 +564,108 @@ pub fn recover(desk: &mut dyn Desk, journal_path: &std::path::Path) -> bool {
 mod tests {
     use super::*;
     use cm_core::tv::TvRestore;
+
+    #[test]
+    fn discovery_is_optional_immediate_or_bounded() {
+        let (_tx, rx) = mpsc::channel();
+        wait_for_screen(Duration::ZERO, || panic!("off must not query the display"), &rx, |_| panic!()).unwrap();
+        wait_for_screen(Duration::from_secs(120), || true, &rx, |_| panic!("already ready")).unwrap();
+        let mut countdown = Vec::new();
+        let error = wait_for_screen(Duration::from_millis(45), || false, &rx, |s| countdown.push(s));
+        assert!(error.is_err());
+        assert_eq!(countdown, [1]);
+        assert_eq!(SessionAutomation { wait_seconds: 500, ..Default::default() }.wait().as_secs(), 120);
+    }
+
+    /// Real scripts and engine, simulated CCD. No touching the user's displays, audio or launchers.
+    struct Projector { dir: PathBuf, scans: usize, cancel: bool, restore_ok: bool }
+    impl Projector {
+        fn record(&self, step: &str) {
+            use std::io::Write;
+            let mut file = std::fs::OpenOptions::new().create(true).append(true).open(self.dir.join("trace")).unwrap();
+            writeln!(file, "{step}").unwrap();
+        }
+    }
+    impl Desk for Projector {
+        fn simulated(&self) -> bool { true }
+        fn backup(&mut self) -> Result<String, String> { self.record("backup"); Ok("backup".into()) }
+        fn restore(&mut self, _: &str) -> Result<(), String> {
+            self.record("restore");
+            if self.restore_ok { Ok(()) } else { Err("CCD".into()) }
+        }
+        fn automate(&mut self, stored: &str, event: Trigger) -> Result<(), automation::Error> {
+            automation::execute(stored, event)
+        }
+        fn screen_ready(&mut self, id: &str) -> bool {
+            assert_eq!(id, "projector");
+            self.record("probe");
+            self.scans += 1;
+            !self.cancel && self.scans == 3
+        }
+        fn focus(&mut self, _: &str) -> Result<(), String> { self.record("focus"); Ok(()) }
+        fn hide(&mut self, _: &[String]) -> Result<(), String> { self.record("hide"); Ok(()) }
+        fn set_mode(&mut self, _: &str, _: &DisplayMode) -> Result<(), String> { unreachable!() }
+        fn hdr_on(&mut self, _: &str) -> Result<bool, String> { unreachable!() }
+        fn hdr_off(&mut self, _: &str) -> Result<(), String> { unreachable!() }
+        fn audio_default(&mut self) -> Option<String> { None }
+        fn set_audio(&mut self, _: &str) -> Result<(), String> { unreachable!() }
+        fn screen_rect(&mut self, _: &str) -> Option<(i32, i32, i32, i32)> { None }
+    }
+
+    #[test]
+    fn session_orders_real_actions_around_delayed_detection_cancel_and_restore() {
+        use std::fs;
+        for (cancel, restore_ok) in [(false, true), (true, true), (false, false)] {
+            let dir = std::env::temp_dir().join(format!("cm2-projector-{}-{cancel}-{restore_ok}", std::process::id()));
+            fs::create_dir_all(&dir).unwrap();
+            let journal = dir.join("session.json");
+            let file = dir.join("automation.cmd");
+            fs::write(&file, "@echo %CONSOLEMODE_EVENT%>>trace\r\n").unwrap();
+            let action = automation::store(file.to_str().unwrap()).unwrap();
+            let plan = Plan {
+                automation: SessionAutomation { on_start: action.clone(), on_stop: action.clone(), wait_seconds: 120 },
+                focus: "projector".into(), hide: vec!["pc".into()], use_fse: false, mode: None,
+                hdr: false, vrr: false, audio: String::new(), playnite_path: String::new(), steam_game: None,
+                close_steam_on_restore: false, needs_confirm: false, extras: Extras::default(),
+                card_name: String::new(), tv: TvControl::default(),
+                launcher: Launcher::Custom { path: std::env::var("ComSpec").unwrap(), args: "/d /c exit 0".into(), watch: String::new() },
+            };
+            let desk = Projector { dir: dir.clone(), scans: 0, cancel, restore_ok };
+            let mut handle = start(plan, Box::new(desk), journal.clone());
+            let deadline = Instant::now() + Duration::from_secs(12);
+            let mut launched = false;
+            let mut restoring = false;
+            let mut cancelled = false;
+            loop {
+                assert!(Instant::now() < deadline, "did not finish early");
+                match handle.events.try_recv() {
+                    Ok(Event::Waiting(s)) if s > 0 && !cancelled => {
+                        let state = fs::read_to_string(&journal).unwrap();
+                        assert!(!state.contains(&action) && !state.contains("automation.cmd"));
+                        if cancel { handle.commands.send(Command::Stop).unwrap(); cancelled = true; }
+                    }
+                    Ok(Event::Running) => { launched = true; handle.commands.send(Command::Stop).unwrap(); }
+                    Ok(Event::Restoring) => restoring = true,
+                    Ok(Event::Failed(_)) => { assert!(cancel && restore_ok); break; }
+                    Ok(Event::RestoreFailed(_)) => { assert!(!restore_ok); break; }
+                    Ok(Event::Ended(_)) => { assert!(!cancel && restore_ok); break; }
+                    Ok(_) => {}
+                    Err(fmpsc::TryRecvError::Empty) => std::thread::sleep(Duration::from_millis(10)),
+                    Err(e) => panic!("engine disconnected: {e}"),
+                }
+            }
+            assert!(restoring);
+            assert_eq!(launched, !cancel);
+            assert_eq!(journal.exists(), !restore_ok);
+            let trace = fs::read_to_string(dir.join("trace")).unwrap();
+            let mut expected = vec!["backup", "start", "probe"];
+            if !cancel { expected.extend(["probe", "probe", "focus", "hide"]); }
+            expected.push("restore");
+            if restore_ok { expected.push("stop"); }
+            assert_eq!(trace.lines().collect::<Vec<_>>(), expected);
+            fs::remove_dir_all(dir).unwrap();
+        }
+    }
 
     /// Writes down what the restore asks of it; `screens_ok`: whether the screens come back.
     struct Recorder { calls: Vec<String>, screens_ok: bool, audio_ok: bool }
