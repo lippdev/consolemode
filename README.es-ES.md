@@ -4,7 +4,7 @@
 
 **Juega en la tele y recupera tu escritorio al salir.** Convierte tu PC con Windows en una **consola** con un clic: enfoca la TV, apaga las demás pantallas, cambia el audio y abre la interfaz de tus juegos. Al salir del juego, tu escritorio vuelve solo.
 
-[**↓ Estable 1.7.1**](https://github.com/lippdev/consolemode/releases/tag/v1.7.1)　·　[**Probar la beta 2**](https://github.com/lippdev/consolemode/releases/tag/v2.0.0-beta.2)　·　[Sitio web oficial](https://filipemoreira.dev/console-mode)
+[**↓ Estable 1.7.1**](https://github.com/lippdev/consolemode/releases/tag/v1.7.1)　·　[**Probar la beta 3**](https://github.com/lippdev/consolemode/releases/tag/v2.0.0-beta.3)　·　[Sitio web oficial](https://filipemoreira.dev/console-mode)
 
 ![Windows 10 / 11](https://img.shields.io/badge/Windows-10%20%2F%2011-263745?style=flat-square)
 [![GitHub Stars](https://img.shields.io/github/stars/lippdev/consolemode?style=flat-square&color=62efbb&label=Stars)](https://github.com/lippdev/consolemode/stargazers)

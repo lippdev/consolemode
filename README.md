@@ -4,7 +4,7 @@ English · [Português (Brasil)](README.pt-BR.md) · [Español](README.es-ES.md)
 
 **Play on your TV. Get your desktop back when you quit.** Console Mode switches displays and audio, opens your launcher and restores your setup when you finish.
 
-[**↓ Stable 1.7.1**](https://github.com/lippdev/consolemode/releases/tag/v1.7.1)　·　[**Try Beta 2**](https://github.com/lippdev/consolemode/releases/tag/v2.0.0-beta.2)　·　[Official website](https://filipemoreira.dev/console-mode)
+[**↓ Stable 1.7.1**](https://github.com/lippdev/consolemode/releases/tag/v1.7.1)　·　[**Try Beta 3**](https://github.com/lippdev/consolemode/releases/tag/v2.0.0-beta.3)　·　[Official website](https://filipemoreira.dev/console-mode)
 
 ![Windows 10 / 11](https://img.shields.io/badge/Windows-10%20%2F%2011-263745?style=flat-square)
 [![GitHub Stars](https://img.shields.io/github/stars/lippdev/consolemode?style=flat-square&color=62efbb&label=Stars)](https://github.com/lippdev/consolemode/stargazers)
