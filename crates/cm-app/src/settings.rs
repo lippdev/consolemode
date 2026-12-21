@@ -102,7 +102,7 @@ pub fn session() -> Vec<Section> {
         Section { title: "Ao encerrar", rows: vec![
             r(HIDE_ICONS_ROW, "Para a TV ficar limpa como num console. Se eles já estavam escondidos, continuam assim.", Value::Toggle(false)),
             r("Devolver os ícones da área de trabalho ao lugar", "", Value::Toggle(true)),
-            r("Fechar o iniciador junto", "", Value::Toggle(true)),
+            r("Fechar o iniciador junto", "Envia a Steam para a bandeja ou fecha o Playnite se a sessão o abriu.", Value::Toggle(true)),
         ]},
     ]
 }
@@ -171,7 +171,7 @@ pub fn system() -> Vec<Category> {
             ]},
             Section { title: "Automação", rows: vec![
                 r(tv::START_ACTION, tv::ACTION_HELP, Value::Link(None)),
-                r(tv::WAIT_ROW, "O jogo abre assim que o Windows detectar a tela escolhida. Use uma espera maior para projetores.", choice(&tv::WAITS)),
+                r(tv::WAIT_ROW, "O prazo inclui detectar a tela e tentar aplicar a resolução e a frequência escolhidas.", choice(&tv::WAITS)),
                 r(tv::STOP_ACTION, tv::ACTION_HELP, Value::Link(None)),
                 r(tv::TEST_START, tv::TEST_HELP, Value::Link(None)),
                 r(tv::TEST_STOP, tv::TEST_HELP, Value::Link(None)),

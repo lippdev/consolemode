@@ -47,7 +47,11 @@ Ein Wechsel des Hauptbildschirms kann Windows dazu bringen, die Desktopsymbole n
 
 Wähle bei eingeschaltetem Projektor unter **Sitzung → Bildschirme** den Spielbildschirm. Unter **System → Fernseher → Automatisierung** kannst du für Start und Ende eine Webhook-URL (HTTP-POST) oder den vollständigen Pfad einer vertrauenswürdigen lokalen Datei (`.cmd`, `.bat`, `.ps1`, `.exe`) eingeben. Die Testtasten führen die Aktionen sofort aus. Zum Deaktivieren das Feld leer speichern.
 
-Die zusätzliche Wartezeit ist standardmäßig aus. Windows hat bis zu 120 Sekunden, um den Bildschirm zu erkennen. Sobald er verfügbar ist, geht es weiter. **B** oder **Esc** bricht den Start ab. Die Endaktion läuft erst nach erfolgreicher Wiederherstellung des Desktops.
+Die zusätzliche Wartezeit ist standardmäßig aus. Windows hat bis zu 120 Sekunden, um den Bildschirm zu erkennen und Auflösung und Bildwiederholrate einzustellen. Lehnt der Treiber den Modus ab, versucht es Console Mode erneut, bevor es die anderen Bildschirme abschaltet. **B** oder **Esc** bricht den Start ab. Die Endaktion läuft erst nach erfolgreicher Wiederherstellung des Desktops.
+
+Mit **Launcher mit schließen** fordert Console Mode beim Beenden der Sitzung das von ihm geöffnete Playnite-Vollbildfenster zum Schließen auf. Eine bereits laufende Instanz bleibt geöffnet.
+
+Wenn Windows die Wiederherstellung der Bildschirme nicht bestätigt, aber ein Hauptbildschirm aktiv ist, prüfe die Anordnung. Console Mode speichert `session-recovery-*.json` neben der ursprünglichen `.ccd`-Sicherung im Datenordner. Du kannst eine neue Sitzung starten, ohne Dateien zu löschen.
 
 ## Lokale Steuerungs-API
 

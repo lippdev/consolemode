@@ -425,6 +425,15 @@ fn make_primary(c: &mut Config, t: Key) -> Result<(), String> {
     Ok(())
 }
 
+/// A driver can reject the saved topology while still providing a working desktop.
+/// An EDID or a disconnected path is insufficient evidence of a current primary.
+fn has_primary(c: &Config) -> bool {
+    c.paths.iter().filter(|p| active(p)).any(|p| {
+        source_mode(c, p).is_some_and(|m| {
+            m.position.x == 0 && m.position.y == 0 && m.width != 0 && m.height != 0
+        })
+    })
+}
 fn same_layout(saved: &Config, now: &Config) -> bool {
     let a: Vec<_> = saved.paths.iter().filter(|p| active(p)).collect();
     let b: Vec<_> = now.paths.iter().filter(|p| active(p)).collect();
@@ -475,6 +484,9 @@ impl WinDesk {
             .map_err(|e| format!("Persist desk backup: {e}"))?;
         Ok(path)
     }
+    pub fn desktop_available(&self) -> bool {
+        query(QDC_ONLY_ACTIVE_PATHS).is_ok_and(|c| has_primary(&c))
+    }
     pub fn restore(&mut self, backup: &str) -> Result<(), String> {
         let c = decode(&fs::read(backup).map_err(|e| format!("Read desk backup: {e}"))?)?;
         apply(&c, false)?;
@@ -483,14 +495,14 @@ impl WinDesk {
             "saved display layout, modes and primary origin",
         )
     }
-    /// Read-only during hotplug. Inactive targets can be usable before Windows extends the desk.
-    pub fn screen_ready(&self, id: &str) -> bool {
-        let Ok(c) = query(QDC_ALL_PATHS) else { return false };
-        resolve(&c, id).is_ok_and(|t| ready_to_focus(&c, t))
-    }
-    pub fn focus(&mut self, id: &str) -> Result<(), String> {
+    /// Extend onto the target, leaving the PC screen active and primary. A powered-off
+    /// projector can still advertise an EDID, so availability alone isn't enough.
+    fn activate(&self, id: &str) -> Result<Key, String> {
         let c = query(QDC_ALL_PATHS)?;
         let t = resolve(&c, id)?;
+        if !ready_to_focus(&c, t) {
+            return Err("No available independent CCD source for display".into());
+        }
         if !c.paths.iter().any(|p| active(p) && target(p) == t) {
             let mut next = Config {
                 paths: c.paths.iter().filter(|p| active(p)).copied().collect(),
@@ -504,6 +516,16 @@ impl WinDesk {
             next.paths.push(p);
             apply(&next, true)?;
         }
+        Ok(t)
+    }
+    pub fn prepare_screen(&self, id: &str) -> bool {
+        let Ok(t) = self.activate(id) else { return false };
+        query(QDC_ONLY_ACTIVE_PATHS).is_ok_and(|c| {
+            c.paths.iter().any(|p| active(p) && target(p) == t && source_mode(&c, p).is_some())
+        })
+    }
+    pub fn focus(&mut self, id: &str) -> Result<(), String> {
+        let t = self.activate(id)?;
         wait(
             || {
                 Ok(query(QDC_ONLY_ACTIVE_PATHS)?
@@ -547,7 +569,7 @@ impl WinDesk {
             "hidden displays to disconnect",
         )
     }
-    pub fn set_mode(&mut self, id: &str, mode: &DisplayMode) -> Result<(), String> {
+    fn request_mode(&self, id: &str, mode: &DisplayMode, exact: bool) -> Result<Option<DisplayMode>, String> {
         let d = displays::list_displays()
             .map_err(|e| e.to_string())?
             .into_iter()
@@ -556,10 +578,14 @@ impl WinDesk {
         let as_mode = |m: displays::DisplayMode| DisplayMode { width: m.width, height: m.height, frequency: m.refresh_hz };
         // already there (a TV at @59 for @60 included): changing it again only blanks the screen
         if d.current_mode.is_some_and(|c| mode.is_met_by(&as_mode(c))) {
-            return Ok(());
+            return Ok(None);
         }
         let chosen = closest(&d.supported_modes, mode).ok_or("No supported modes for display")?;
         let target = as_mode(chosen);
+        // During warm-up Windows may only list a low-resolution fallback.
+        if exact && !mode.is_met_by(&target) {
+            return Err("Requested display mode not available yet".into());
+        }
         let name = wide(&d.gdi_name);
         unsafe {
             let mut dm = DEVMODEW {
@@ -581,18 +607,19 @@ impl WinDesk {
                 return Err(format!("ChangeDisplaySettingsExW: {}", status.0));
             }
         }
-        wait(
-            || {
-                Ok(displays::list_displays()
-                    .map_err(|e| e.to_string())?
-                    .iter()
-                    .any(|d| {
-                        d.stable_id.eq_ignore_ascii_case(id)
-                            && d.current_mode.is_some_and(|c| target.is_met_by(&as_mode(c)))
-                    }))
-            },
-            "selected display mode",
-        )
+        Ok(Some(target))
+    }
+    /// One attempt. The session worker owns the shared countdown and cancellation.
+    pub fn try_session_mode(&mut self, id: &str, mode: &DisplayMode) -> Result<(), String> {
+        if self.request_mode(id, mode, true)?.is_some()
+            && !self.current_mode(id).is_some_and(|m| mode.is_met_by(&m)) {
+            return Err("Waiting for requested display mode".into());
+        }
+        Ok(())
+    }
+    pub fn set_mode(&mut self, id: &str, mode: &DisplayMode) -> Result<(), String> {
+        let Some(target) = self.request_mode(id, mode, false)? else { return Ok(()) };
+        wait(|| Ok(self.current_mode(id).is_some_and(|m| target.is_met_by(&m))), "selected display mode")
     }
     pub fn hdr_on(&mut self, id: &str) -> Result<bool, String> {
         let c = query(QDC_ONLY_ACTIVE_PATHS)?;
@@ -963,6 +990,19 @@ mod tests {
         assert_eq!(source_mode(&c, &c.paths[1]).unwrap().position.x, 1920);
         c.modes[0].Anonymous.sourceMode.position.x = i32::MIN;
         assert!(make_primary(&mut c, (0, 0, 0)).is_err());
+    }
+    #[test]
+    fn recovery_requires_an_active_primary_with_a_source_mode() {
+        let mut c = fixture();
+        assert!(has_primary(&c));
+        c.paths[1].targetInfo.targetAvailable = true.into();
+        c.paths[1].flags = 0;
+        assert!(!has_primary(&c));
+        c.paths[1].flags = DISPLAYCONFIG_PATH_ACTIVE;
+        c.modes[1].Anonymous.sourceMode.width = 0;
+        assert!(!has_primary(&c));
+        c.paths[1].sourceInfo.Anonymous.modeInfoIdx = DISPLAYCONFIG_PATH_MODE_IDX_INVALID;
+        assert!(!has_primary(&c));
     }
     #[test]
     fn restore_verification_detects_missing_extra_moved_rotated_and_changed_modes() {

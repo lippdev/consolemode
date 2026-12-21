@@ -31,7 +31,10 @@ pub trait Desk: Send {
     /// Saves the current display configuration somewhere `restore` can read it; returns where.
     fn backup(&mut self) -> Result<String, String>;
     fn restore(&mut self, backup: &str) -> Result<(), String>;
-    fn screen_ready(&mut self, _id: &str) -> bool { true }
+    fn desktop_available(&self) -> bool { self.simulated() }
+    /// During a timed start, activate the display before moving the desktop to it.
+    fn prepare_screen(&mut self, _id: &str) -> bool { true }
+    fn try_session_mode(&mut self, id: &str, mode: &DisplayMode) -> Result<(), String> { self.set_mode(id, mode) }
     // Only the real desk is allowed to contact devices or run local programs.
     fn automate(&mut self, _stored: &str, _event: Trigger) -> Result<(), automation::Error> { Ok(()) }
     /// Turns the game screen on (if needed) and makes it the primary one.
@@ -61,10 +64,10 @@ pub trait Desk: Send {
 
 /// Changes nothing: logs each step. Used until the real desk is tested on the owner's PC.
 #[derive(Default)]
-pub struct SimulatedDesk { hdr: bool, vrr: Option<String>, first_probe: Option<Instant> }
+pub struct SimulatedDesk { hdr: bool, vrr: Option<String>, first_probe: Option<Instant>, mode: Option<DisplayMode> }
 
 impl Desk for SimulatedDesk {
-    fn screen_ready(&mut self, _: &str) -> bool {
+    fn prepare_screen(&mut self, _: &str) -> bool {
         let delay = std::env::var("CM2_SIMULATED_SCREEN_DELAY_MS").ok().and_then(|s| s.parse().ok()).unwrap_or(0);
         self.first_probe.get_or_insert_with(Instant::now).elapsed() >= Duration::from_millis(delay)
     }
@@ -72,7 +75,12 @@ impl Desk for SimulatedDesk {
     fn restore(&mut self, _: &str) -> Result<(), String> { log("sessão (simulada): telas restauradas"); Ok(()) }
     fn focus(&mut self, id: &str) -> Result<(), String> { log(&format!("sessão (simulada): tela de jogo {id}")); Ok(()) }
     fn hide(&mut self, ids: &[String]) -> Result<(), String> { log(&format!("sessão (simulada): desligar {ids:?}")); Ok(()) }
-    fn set_mode(&mut self, id: &str, m: &DisplayMode) -> Result<(), String> { log(&format!("sessão (simulada): {id} em {}x{}@{}", m.width, m.height, m.frequency)); Ok(()) }
+    fn set_mode(&mut self, id: &str, m: &DisplayMode) -> Result<(), String> {
+        log(&format!("sessão (simulada): {id} em {}x{}@{}", m.width, m.height, m.frequency));
+        self.mode = Some(m.clone());
+        Ok(())
+    }
+    fn current_mode(&mut self, _: &str) -> Option<DisplayMode> { self.mode.clone() }
     fn hdr_on(&mut self, id: &str) -> Result<bool, String> { log(&format!("sessão (simulada): HDR em {id}")); let was = std::mem::replace(&mut self.hdr, true); Ok(!was) }
     fn hdr_off(&mut self, id: &str) -> Result<(), String> { log(&format!("sessão (simulada): HDR desligado em {id}")); self.hdr = false; Ok(()) }
     fn hdr_state(&mut self, _: &str) -> Option<bool> { Some(self.hdr) }
@@ -102,7 +110,7 @@ pub struct Plan {
     pub playnite_path: String,
     /// Steam game to open inside Big Picture, if a game card was played.
     pub steam_game: Option<u32>,
-    pub close_steam_on_restore: bool,
+    pub close_launcher: bool,
     /// The game screen/mode was never confirmed: ask before launching, roll back if nobody answers.
     pub needs_confirm: bool,
     /// RTSS, pointer, desktop icons and per-game profiles (session_extras.rs).
@@ -151,27 +159,49 @@ pub fn start(plan: Plan, desk: Box<dyn Desk>, journal: PathBuf) -> Handle {
     Handle { events: erx, commands: ctx }
 }
 
+/// Discovery and mode changes share a single budget, even if changing the topology
+/// resets the mode. Never re-run the webhook, launch the app or replay the session here.
 fn wait_for_screen(
-    timeout: Duration, mut ready: impl FnMut() -> bool, rx: &mpsc::Receiver<Command>,
+    started: Instant, timeout: Duration, mut ready: impl FnMut() -> Result<bool, String>, rx: &mpsc::Receiver<Command>,
     mut progress: impl FnMut(u64),
 ) -> Result<(), String> {
-    let deadline = Instant::now() + timeout;
+    let deadline = started + timeout;
     let mut last = 0;
+    let mut mode_error = None;
     loop {
         if matches!(rx.try_recv(), Ok(Command::Stop) | Err(mpsc::TryRecvError::Disconnected)) {
             return Err(t("Sessão encerrada").into());
         }
-        if timeout.is_zero() || ready() {
-            if last != 0 { progress(0); }
-            return Ok(());
+        if timeout.is_zero() { return Ok(()); }
+        if Instant::now() < deadline {
+            match ready() {
+                Ok(true) => {
+                    // A driver call can finish after the user cancelled the countdown.
+                    if matches!(rx.try_recv(), Ok(Command::Stop) | Err(mpsc::TryRecvError::Disconnected)) {
+                        return Err(t("Sessão encerrada").into());
+                    }
+                    if last != 0 { progress(0); }
+                    return Ok(());
+                }
+                Ok(false) => {}
+                Err(e) => {
+                    if mode_error.is_none() { log(&format!("sessão: aguardando o modo de vídeo ({e})")); }
+                    mode_error = Some(e);
+                }
+            }
         }
         let left = deadline.saturating_duration_since(Instant::now());
         if left.is_zero() {
+            if let Some(e) = mode_error {
+                log(&format!("sessão: modo não aplicado no prazo ({e})"));
+                return Err(tf("O Windows não aplicou o modo de vídeo em {0} s.", &[&timeout.as_secs()]));
+            }
             return Err(tf("O Windows não detectou a tela de jogo em {0} s.", &[&timeout.as_secs()]));
         }
         let seconds = left.as_secs() + u64::from(left.subsec_nanos() > 0);
         if last != seconds { progress(seconds); last = seconds; }
-        match rx.recv_timeout(left.min(Duration::from_millis(300))) {
+        let interval = if mode_error.is_some() { Duration::from_secs(1) } else { Duration::from_millis(300) };
+        match rx.recv_timeout(left.min(interval)) {
             Ok(Command::Stop) | Err(mpsc::RecvTimeoutError::Disconnected) => return Err(t("Sessão encerrada").into()),
             _ => {}
         }
@@ -233,8 +263,14 @@ fn run(plan: Plan, mut desk: Box<dyn Desk>, journal_path: PathBuf, tx: fmpsc::Un
         send(Event::Restoring);
         send(finish_session(desk.as_mut(), side, journal, &journal_path, &plan, Err(why)));
     };
-    if let Err(e) = wait_for_screen(plan.automation.wait(), || desk.screen_ready(&plan.focus), &rx,
-        |seconds| send(Event::Waiting(seconds))) {
+    let started = Instant::now();
+    let timeout = plan.automation.wait();
+    let progress = |seconds| send(Event::Waiting(seconds));
+    if let Err(e) = wait_for_screen(started, timeout, || {
+        if !desk.prepare_screen(&plan.focus) { return Ok(false); }
+        if let Some(mode) = &plan.mode { desk.try_session_mode(&plan.focus, mode)?; }
+        Ok(true)
+    }, &rx, progress) {
         return undo(&mut desk, &mut journal, &mut side, e);
     }
     side.hide_icons(&journal);
@@ -242,7 +278,17 @@ fn run(plan: Plan, mut desk: Box<dyn Desk>, journal_path: PathBuf, tx: fmpsc::Un
     send(Event::Step(0));
     if !plan.hide.is_empty() { if let Err(e) = desk.hide(&plan.hide) { return undo(&mut desk, &mut journal, &mut side, tf("Não deu para desligar as outras telas: {0}", &[&e])); } }
     send(Event::Step(1));
-    if let Some(m) = &plan.mode { if let Err(e) = desk.set_mode(&plan.focus, m) { log(&format!("sessão: modo não aplicado: {e}")); } }
+    if let Some(m) = &plan.mode {
+        if timeout.is_zero() {
+            // Keep the original single, best-effort attempt when extra waiting is disabled.
+            if let Err(e) = desk.set_mode(&plan.focus, m) { log(&format!("sessão: modo não aplicado: {e}")); }
+        } else if !desk.current_mode(&plan.focus).is_some_and(|actual| m.is_met_by(&actual)) {
+            if let Err(e) = wait_for_screen(started, timeout,
+                || desk.try_session_mode(&plan.focus, m).map(|()| true), &rx, progress) {
+                return undo(&mut desk, &mut journal, &mut side, e);
+            }
+        }
+    }
     if plan.hdr && desk.hdr_state(&plan.focus) == Some(false) {
         journal.hdr_turned_on = plan.focus.clone();
         if let Err(e) = session::write_journal(&journal_path, &journal) {
@@ -300,6 +346,7 @@ fn run(plan: Plan, mut desk: Box<dyn Desk>, journal_path: PathBuf, tx: fmpsc::Un
 
     // 4. the launcher
     let mut watch = Watch::new(&plan.launcher, &plan.card_name);
+    let mut playnite = None;
     match &plan.launcher {
         Launcher::BigPicture => {
             if !cm_platform::launch::start_big_picture() {
@@ -315,12 +362,8 @@ fn run(plan: Plan, mut desk: Box<dyn Desk>, journal_path: PathBuf, tx: fmpsc::Un
             }
         }
         Launcher::Playnite => {
-            let started = if let Some(exe) = cm_platform::launch::playnite_exe(&plan.playnite_path) {
-                cm_platform::launch::start_exe(&exe, "").is_some()
-            } else {
-                cm_platform::launch::open("playnite://playnite/start")
-            };
-            if !started {
+            playnite = cm_platform::launch::start_playnite(&plan.playnite_path);
+            if playnite.is_none() {
                 return undo(&mut desk, &mut journal, &mut side, tf("Não deu para abrir {0}", &[&plan.card_name]));
             }
         }
@@ -364,6 +407,9 @@ fn run(plan: Plan, mut desk: Box<dyn Desk>, journal_path: PathBuf, tx: fmpsc::Un
     };
     log(&format!("sessão: fim ({reason}); restaurando"));
     send(Event::Restoring);
+    if plan.close_launcher && playnite.is_some_and(|app| app.request_close(watch.window)) {
+        log("restauração: solicitado o fechamento do Playnite aberto pela sessão");
+    }
     send(finish_session(desk.as_mut(), &mut side, &mut journal, &journal_path, &plan, Ok(reason)));
 }
 
@@ -375,10 +421,10 @@ fn finish_session(desk: &mut dyn Desk, side: &mut Side, journal: &mut Journal, j
     side.finish(desk, journal, journal_path, &plan.focus);
     let r = Restore {
         sim: desk.simulated(), data_dir: side.data_dir(), big_picture: launcher_started && plan.launcher == Launcher::BigPicture,
-        steam_to_tray: plan.close_steam_on_restore, parks: side.parks(), counter: side.counter(),
+        steam_to_tray: plan.close_launcher, parks: side.parks(), counter: side.counter(),
     };
-    if !restore(desk, journal, journal_path, &r) {
-        return Event::RestoreFailed(t("Reabra o Console Mode para concluir a restauração da sessão").into());
+    if let Some(warning) = restore(desk, journal, journal_path, &r).warning() {
+        return Event::RestoreFailed(warning.into());
     }
     // Also pair a start action with a stop on cancellation. Never replay scripts after a crash
     // or turn off a projector while Windows still needs the display to recover.
@@ -394,9 +440,22 @@ fn finish_session(desk: &mut dyn Desk, side: &mut Side, journal: &mut Journal, j
     }
 }
 
+#[derive(Debug, PartialEq)]
+pub enum RestoreOutcome { Complete, Archived, Pending }
+
+impl RestoreOutcome {
+    pub fn warning(&self) -> Option<&'static str> {
+        match self {
+            Self::Complete => None,
+            Self::Archived => Some(t("Confira as telas do PC. O Windows não confirmou a restauração. O backup foi preservado.")),
+            Self::Pending => Some(t("Reabra o Console Mode para concluir a restauração da sessão")),
+        }
+    }
+}
+
 /// Puts the desk back as the journal says; the journal is deleted only when that worked.
 /// Same order as 1.7: Big Picture and Steam's window, HDR, screens, audio, then icons, pointer, RTSS.
-fn restore(desk: &mut dyn Desk, j: &Journal, journal_path: &Path, r: &Restore) -> bool {
+fn restore(desk: &mut dyn Desk, j: &Journal, journal_path: &Path, r: &Restore) -> RestoreOutcome {
     if r.big_picture {
         if !cm_platform::launch::close_big_picture(6000) { log("restauração: Big Picture não fechou"); }
         session_extras::steam_to_tray(r.steam_to_tray, r.sim);
@@ -414,7 +473,7 @@ fn restore(desk: &mut dyn Desk, j: &Journal, journal_path: &Path, r: &Restore) -
 fn restore_with_fse(
     desk: &mut dyn Desk, j: &Journal, journal_path: &Path, r: &Restore,
     restore_fse: impl FnOnce(bool, Option<&session::FseHomeRestore>) -> (bool, bool),
-) -> bool {
+) -> RestoreOutcome {
     let (fse_restored, home_restored) = restore_fse(j.exit_fse, j.fse_home.as_ref());
     let (hdr_on_restored, hdr_off_restored) = video::restore_hdr(desk, j);
     let vrr_restored = video::restore_vrr(desk, j);
@@ -439,13 +498,27 @@ fn restore_with_fse(
             if screens.is_ok() && j.displays_backup.ends_with(".ccd") {
                 let _ = std::fs::remove_file(&j.displays_backup);
             }
-            if complete { log("restauração: concluída"); }
-            else { log("restauração: o diário fica para a próxima abertura"); }
-            complete
+            if complete {
+                log("restauração: concluída");
+                return RestoreOutcome::Complete;
+            }
+            // A stale display layout can never match after a monitor is removed. Don't replay
+            // it forever or let the next session overwrite the only copy of the old setup.
+            if screens.is_err() && fse_restored && home_restored && desk.desktop_available() {
+                match session::archive_journal(journal_path) {
+                    Ok(path) => {
+                        log(&format!("restauração: tela principal ativa, backup preservado em {}", path.display()));
+                        return RestoreOutcome::Archived;
+                    }
+                    Err(e) => log(&format!("restauração: falha ao arquivar o diário ({e})")),
+                }
+            }
+            log("restauração: o diário fica para a próxima abertura");
+            RestoreOutcome::Pending
         }
         Err(error) => {
             log(&format!("restauração: não foi possível atualizar o diário ({error}); preservando o backup"));
-            false
+            RestoreOutcome::Pending
         }
     }
 }
@@ -548,16 +621,18 @@ fn centered_on(w: &cm_platform::launch::Win, r: (i32, i32, i32, i32)) -> bool {
 }
 
 /// A session that died mid-way (crash, power): undo it before anything else (1.7's recovery).
-pub fn recover(desk: &mut dyn Desk, journal_path: &std::path::Path) -> bool {
+pub fn recover(desk: &mut dyn Desk, journal_path: &Path) -> RestoreOutcome {
     let Some(j) = session::read_journal(journal_path) else {
-        if journal_path.try_exists().unwrap_or(true) { log("recuperação: diário ilegível; preservado, novas sessões bloqueadas"); }
-        return false;
+        if journal_path.try_exists().unwrap_or(true) {
+            log("recuperação: diário ilegível; preservado, novas sessões bloqueadas");
+            return RestoreOutcome::Pending;
+        }
+        return RestoreOutcome::Complete;
     };
     log(&format!("recuperação: sessão de {} ficou aberta; restaurando", j.launcher));
     // it was parked before the crash, or may have been: the pointer goes back if its old spot is on a screen
     let r = Restore { sim: desk.simulated(), data_dir: journal_path.parent().unwrap_or(std::path::Path::new(".")), big_picture: false, steam_to_tray: false, parks: u32::from(j.pointer.is_some()), counter: &cm_platform::rtss::Counter::new() };
-    restore(desk, &j, journal_path, &r);
-    true
+    restore(desk, &j, journal_path, &r)
 }
 
 #[cfg(test)]
@@ -568,17 +643,33 @@ mod tests {
     #[test]
     fn discovery_is_optional_immediate_or_bounded() {
         let (_tx, rx) = mpsc::channel();
-        wait_for_screen(Duration::ZERO, || panic!("off must not query the display"), &rx, |_| panic!()).unwrap();
-        wait_for_screen(Duration::from_secs(120), || true, &rx, |_| panic!("already ready")).unwrap();
+        wait_for_screen(Instant::now(), Duration::ZERO, || panic!("off must not query the display"), &rx, |_| panic!()).unwrap();
+        wait_for_screen(Instant::now(), Duration::from_secs(120), || Ok(true), &rx, |_| panic!("already ready")).unwrap();
         let mut countdown = Vec::new();
-        let error = wait_for_screen(Duration::from_millis(45), || false, &rx, |s| countdown.push(s));
+        let error = wait_for_screen(Instant::now(), Duration::from_millis(45), || Ok(false), &rx, |s| countdown.push(s));
         assert!(error.is_err());
         assert_eq!(countdown, [1]);
         assert_eq!(SessionAutomation { wait_seconds: 500, ..Default::default() }.wait().as_secs(), 120);
     }
 
+    #[test]
+    fn mode_recheck_cannot_extend_the_deadline_or_lose_a_stop_during_a_driver_call() {
+        let (tx, rx) = mpsc::channel();
+        let expired = Instant::now() - Duration::from_secs(16);
+        assert!(wait_for_screen(expired, Duration::from_secs(15), || panic!("deadline expired"), &rx, |_| panic!()).is_err());
+        let result = wait_for_screen(Instant::now(), Duration::from_secs(15), || {
+            tx.send(Command::Stop).unwrap();
+            Ok(true)
+        }, &rx, |_| panic!());
+        assert!(result.is_err());
+    }
+
     /// Real scripts and engine, simulated CCD. No touching the user's displays, audio or launchers.
-    struct Projector { dir: PathBuf, scans: usize, cancel: bool, restore_ok: bool }
+    #[derive(Default)]
+    struct Projector {
+        dir: PathBuf, probes_before_ready: usize, restore_ok: bool,
+        mode_failures: usize, applied: Option<DisplayMode>, reset_on_hide: bool,
+    }
     impl Projector {
         fn record(&self, step: &str) {
             use std::io::Write;
@@ -596,20 +687,49 @@ mod tests {
         fn automate(&mut self, stored: &str, event: Trigger) -> Result<(), automation::Error> {
             automation::execute(stored, event)
         }
-        fn screen_ready(&mut self, id: &str) -> bool {
+        fn prepare_screen(&mut self, id: &str) -> bool {
             assert_eq!(id, "projector");
             self.record("probe");
-            self.scans += 1;
-            !self.cancel && self.scans == 3
+            if self.probes_before_ready == 0 { return true; }
+            self.probes_before_ready -= 1;
+            false
         }
         fn focus(&mut self, _: &str) -> Result<(), String> { self.record("focus"); Ok(()) }
-        fn hide(&mut self, _: &[String]) -> Result<(), String> { self.record("hide"); Ok(()) }
-        fn set_mode(&mut self, _: &str, _: &DisplayMode) -> Result<(), String> { unreachable!() }
+        fn hide(&mut self, _: &[String]) -> Result<(), String> {
+            self.record("hide");
+            if self.reset_on_hide { self.applied = None; }
+            Ok(())
+        }
+        fn current_mode(&mut self, _: &str) -> Option<DisplayMode> { self.applied.clone() }
+        fn set_mode(&mut self, _: &str, m: &DisplayMode) -> Result<(), String> {
+            if self.mode_failures > 0 {
+                self.mode_failures -= 1;
+                self.record("rejected");
+                return Err("ChangeDisplaySettingsExW: -1".into());
+            }
+            self.record("mode");
+            self.applied = Some(m.clone());
+            Ok(())
+        }
         fn hdr_on(&mut self, _: &str) -> Result<bool, String> { unreachable!() }
         fn hdr_off(&mut self, _: &str) -> Result<(), String> { unreachable!() }
         fn audio_default(&mut self) -> Option<String> { None }
         fn set_audio(&mut self, _: &str) -> Result<(), String> { unreachable!() }
         fn screen_rect(&mut self, _: &str) -> Option<(i32, i32, i32, i32)> { None }
+    }
+
+    fn projector_plan(dir: &Path) -> Plan {
+        let file = dir.join("automation.cmd");
+        std::fs::write(&file, "@echo %CONSOLEMODE_EVENT%>>trace\r\n").unwrap();
+        let action = automation::store(file.to_str().unwrap()).unwrap();
+        Plan {
+            automation: SessionAutomation { on_start: action.clone(), on_stop: action, wait_seconds: 120 },
+            focus: "projector".into(), hide: vec!["pc".into()], use_fse: false, mode: None,
+            hdr: false, vrr: false, audio: String::new(), playnite_path: String::new(), steam_game: None,
+            close_launcher: false, needs_confirm: false, extras: Extras::default(),
+            card_name: String::new(), tv: TvControl::default(),
+            launcher: Launcher::Custom { path: std::env::var("ComSpec").unwrap(), args: "/d /c exit 0".into(), watch: String::new() },
+        }
     }
 
     #[test]
@@ -619,18 +739,9 @@ mod tests {
             let dir = std::env::temp_dir().join(format!("cm2-projector-{}-{cancel}-{restore_ok}", std::process::id()));
             fs::create_dir_all(&dir).unwrap();
             let journal = dir.join("session.json");
-            let file = dir.join("automation.cmd");
-            fs::write(&file, "@echo %CONSOLEMODE_EVENT%>>trace\r\n").unwrap();
-            let action = automation::store(file.to_str().unwrap()).unwrap();
-            let plan = Plan {
-                automation: SessionAutomation { on_start: action.clone(), on_stop: action.clone(), wait_seconds: 120 },
-                focus: "projector".into(), hide: vec!["pc".into()], use_fse: false, mode: None,
-                hdr: false, vrr: false, audio: String::new(), playnite_path: String::new(), steam_game: None,
-                close_steam_on_restore: false, needs_confirm: false, extras: Extras::default(),
-                card_name: String::new(), tv: TvControl::default(),
-                launcher: Launcher::Custom { path: std::env::var("ComSpec").unwrap(), args: "/d /c exit 0".into(), watch: String::new() },
-            };
-            let desk = Projector { dir: dir.clone(), scans: 0, cancel, restore_ok };
+            let plan = projector_plan(&dir);
+            let action = plan.automation.on_start.clone();
+            let desk = Projector { dir: dir.clone(), probes_before_ready: 2, restore_ok, ..Default::default() };
             let mut handle = start(plan, Box::new(desk), journal.clone());
             let deadline = Instant::now() + Duration::from_secs(12);
             let mut launched = false;
@@ -656,7 +767,8 @@ mod tests {
             }
             assert!(restoring);
             assert_eq!(launched, !cancel);
-            assert_eq!(journal.exists(), !restore_ok);
+            assert!(!journal.exists());
+            assert_eq!(archives(&dir).len(), usize::from(!restore_ok));
             let trace = fs::read_to_string(dir.join("trace")).unwrap();
             let mut expected = vec!["backup", "start", "probe"];
             if !cancel { expected.extend(["probe", "probe", "focus", "hide"]); }
@@ -667,10 +779,62 @@ mod tests {
         }
     }
 
+    #[test]
+    fn live_edid_retries_the_mode_before_hiding_the_pc_and_runs_each_action_once() {
+        use std::fs;
+        for (wait, cancel, reset) in [(15, false, false), (15, false, true), (1, false, false), (15, true, false), (0, false, false)] {
+            let dir = std::env::temp_dir().join(format!("cm2-edid-{}-{wait}-{cancel}-{reset}", std::process::id()));
+            fs::create_dir_all(&dir).unwrap();
+            let journal = dir.join("session.json");
+            let mut plan = projector_plan(&dir);
+            plan.mode = Some(DisplayMode { width: 3840, height: 2160, frequency: 120 });
+            plan.automation.wait_seconds = wait;
+            let desk = Projector { dir: dir.clone(), mode_failures: 1, restore_ok: true, reset_on_hide: reset, ..Default::default() };
+            let mut handle = start(plan, Box::new(desk), journal.clone());
+            let deadline = Instant::now() + Duration::from_secs(10);
+            let mut running = false;
+            let mut waiting = false;
+            loop {
+                assert!(Instant::now() < deadline);
+                match handle.events.try_recv() {
+                    Ok(Event::Waiting(s)) => {
+                        waiting = s > 0;
+                        if cancel && waiting { handle.commands.send(Command::Stop).unwrap(); }
+                    }
+                    Ok(Event::Running) => {
+                        assert!(!waiting && !running);
+                        running = true;
+                        handle.commands.send(Command::Stop).unwrap();
+                    }
+                    Ok(Event::Failed(_)) => { assert!(cancel || wait == 1); break; }
+                    Ok(Event::Ended(_)) => { assert!(running); break; }
+                    Ok(Event::RestoreFailed(e)) => panic!("{e}"),
+                    Ok(_) => {}
+                    Err(fmpsc::TryRecvError::Empty) => std::thread::sleep(Duration::from_millis(10)),
+                    Err(e) => panic!("engine disconnected: {e}"),
+                }
+            }
+            let expected = if wait == 0 {
+                "backup start focus hide rejected restore stop"
+            } else if cancel || wait == 1 {
+                "backup start probe rejected restore stop"
+            } else if reset {
+                "backup start probe rejected probe mode focus hide mode restore stop"
+            } else {
+                "backup start probe rejected probe mode focus hide restore stop"
+            };
+            assert_eq!(running, !cancel && wait != 1);
+            assert!(!journal.exists());
+            assert_eq!(fs::read_to_string(dir.join("trace")).unwrap().lines().collect::<Vec<_>>().join(" "), expected);
+            fs::remove_dir_all(dir).unwrap();
+        }
+    }
+
     /// Writes down what the restore asks of it; `screens_ok`: whether the screens come back.
-    struct Recorder { calls: Vec<String>, screens_ok: bool, audio_ok: bool }
+    struct Recorder { calls: Vec<String>, screens_ok: bool, audio_ok: bool, primary: bool }
 
     impl Desk for Recorder {
+        fn desktop_available(&self) -> bool { self.primary }
         fn backup(&mut self) -> Result<String, String> { Ok("b".into()) }
         fn restore(&mut self, _: &str) -> Result<(), String> { self.calls.push("telas".into()); if self.screens_ok { Ok(()) } else { Err("x".into()) } }
         fn focus(&mut self, _: &str) -> Result<(), String> { Ok(()) }
@@ -697,8 +861,8 @@ mod tests {
     fn the_tv_goes_back_after_the_screens_also_when_recovering_from_a_crash() {
         let dir = std::env::temp_dir().join(format!("cm2-engine-tv-{}", std::process::id()));
         let (path, _) = journal_with_tv(&dir);
-        let mut desk = Recorder { calls: Vec::new(), screens_ok: true, audio_ok: true };
-        assert!(recover(&mut desk, &path));
+        let mut desk = Recorder { calls: Vec::new(), screens_ok: true, audio_ok: true, primary: true };
+        assert_eq!(recover(&mut desk, &path), RestoreOutcome::Complete);
         assert_eq!(desk.calls, ["telas", "tv 10.0.0.2"]);
         assert_eq!(session::read_journal(&path), None, "done: the journal is gone");
         let _ = std::fs::remove_dir_all(dir);
@@ -712,7 +876,7 @@ mod tests {
         let journal = Journal { displays_backup: "backup".into(), audio_before: "output".into(), exit_fse: true,
             fse_home: Some(session::FseHomeRestore { previous: Some("other".into()) }), ..Default::default() };
         session::write_journal(&path, &journal).unwrap();
-        let mut desk = Recorder { calls: Vec::new(), screens_ok: true, audio_ok: false };
+        let mut desk = Recorder { calls: Vec::new(), screens_ok: true, audio_ok: false, primary: true };
         let counter = cm_platform::rtss::Counter::new();
         let r = Restore { sim: true, data_dir: &dir, big_picture: false, steam_to_tray: false, parks: 0, counter: &counter };
         restore_with_fse(&mut desk, &journal, &path, &r, |exit, home| {
@@ -734,14 +898,72 @@ mod tests {
     }
 
     #[test]
-    fn screens_that_did_not_come_back_keep_the_journal_without_the_tv_step() {
+    fn missing_primary_keeps_the_journal_without_the_tv_step() {
         let dir = std::env::temp_dir().join(format!("cm2-engine-tv-fail-{}", std::process::id()));
         let (path, _) = journal_with_tv(&dir);
-        let mut desk = Recorder { calls: Vec::new(), screens_ok: false, audio_ok: true };
-        assert!(recover(&mut desk, &path));
+        let mut desk = Recorder { calls: Vec::new(), screens_ok: false, audio_ok: true, primary: false };
+        assert_eq!(recover(&mut desk, &path), RestoreOutcome::Pending);
         assert_eq!(desk.calls, ["telas", "tv 10.0.0.2"]);
         let left = session::read_journal(&path).expect("kept for the next start");
         assert_eq!(left.tv, None, "the TV was already sent back: not twice");
+        desk.screens_ok = true;
+        assert_eq!(recover(&mut desk, &path), RestoreOutcome::Complete);
+        assert_eq!(desk.calls, ["telas", "tv 10.0.0.2", "telas"]);
+        assert!(!path.exists());
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    fn archives(dir: &Path) -> Vec<PathBuf> {
+        std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path())
+            .filter(|p| p.file_name().unwrap().to_string_lossy().starts_with("session-recovery-")).collect()
+    }
+
+    #[test]
+    fn stale_display_restore_keeps_the_backup_without_replaying_or_blocking_again() {
+        use std::fs;
+        let dir = std::env::temp_dir().join(format!("cm2-recovery-{}", std::process::id()));
+        let (path, mut j) = journal_with_tv(&dir);
+        let backup = dir.join("old.ccd");
+        fs::write(&backup, b"original").unwrap();
+        j.displays_backup = backup.to_str().unwrap().into();
+        let mut desk = Recorder { calls: Vec::new(), screens_ok: false, audio_ok: true, primary: true };
+        for n in 1..=2 {
+            session::write_journal(&path, &j).unwrap();
+            assert_eq!(recover(&mut desk, &path), RestoreOutcome::Archived);
+            assert!(!path.exists());
+            assert_eq!(archives(&dir).len(), n);
+            let saved = session::read_journal(&archives(&dir)[0]).unwrap();
+            assert_eq!(saved.displays_backup, j.displays_backup);
+            assert_eq!(saved.tv, None);
+            assert_eq!(fs::read(&backup).unwrap(), b"original");
+            desk.calls.clear();
+            assert_eq!(recover(&mut desk, &path), RestoreOutcome::Complete);
+            assert!(desk.calls.is_empty());
+        }
+        // A fresh start must reach its power-on action, even with both old archives present.
+        let plan = projector_plan(&dir);
+        let projector = Projector { dir: dir.clone(), restore_ok: true, ..Default::default() };
+        let mut handle = start(plan, Box::new(projector), path.clone());
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            assert!(Instant::now() < deadline);
+            match handle.events.try_recv() {
+                Ok(Event::Running) => handle.commands.send(Command::Stop).unwrap(),
+                Ok(Event::Ended(_)) => break,
+                Ok(Event::RestoreFailed(e) | Event::Failed(e)) => panic!("{e}"),
+                Ok(_) => {}
+                Err(fmpsc::TryRecvError::Empty) => std::thread::sleep(Duration::from_millis(10)),
+                Err(e) => panic!("engine disconnected: {e}"),
+            }
+        }
+        assert_eq!(fs::read_to_string(dir.join("trace")).unwrap().lines().collect::<Vec<_>>(),
+                   ["backup", "start", "probe", "focus", "hide", "restore", "stop"]);
+        assert!(!path.exists());
+        assert_eq!(archives(&dir).len(), 2);
+        assert_eq!(fs::read(&backup).unwrap(), b"original");
+        fs::write(&path, b"{").unwrap();
+        assert_eq!(recover(&mut desk, &path), RestoreOutcome::Pending);
+        assert_eq!(fs::read(&path).unwrap(), b"{");
+        fs::remove_dir_all(dir).unwrap();
     }
 }

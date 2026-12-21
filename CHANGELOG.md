@@ -4,6 +4,8 @@ Notas em português do Brasil; a versão em inglês (Estados Unidos) fica em `CH
 
 ## [Unreleased]
 
+- Na 2.0 Beta 4, uma restauração de telas incompleta deixa de bloquear novas sessões quando há uma tela principal ativa. O backup fica preservado. A espera do projetor inclui novas tentativas de aplicar a resolução e a frequência, e “Fechar o iniciador junto” também vale para o Playnite aberto pela sessão. (#242)
+
 - Na 2.0 Beta 3, Sistema → TV → Automação permite acionar webhooks ou arquivos locais ao iniciar a sessão e após restaurar o PC. O app pode aguardar a tela por até 120 segundos. A instalação principal volta a aceitar comandos locais da 1.7.1, como os do WakeOn. (#242)
 
 - Na 2.0, a saída HDMI da TV pode ser escolhida mesmo com a tela inativa. A lista é atualizada em Sessão e o app aguarda a saída ao ligar a TV. (#240)

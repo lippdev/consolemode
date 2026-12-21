@@ -14,7 +14,9 @@ pub fn pick(data_dir: &std::path::Path) -> Box<dyn Desk> {
 impl Desk for WinDesk {
     fn backup(&mut self) -> Result<String, String> { WinDesk::backup(self) }
     fn restore(&mut self, b: &str) -> Result<(), String> { WinDesk::restore(self, b) }
-    fn screen_ready(&mut self, id: &str) -> bool { WinDesk::screen_ready(self, id) }
+    fn desktop_available(&self) -> bool { WinDesk::desktop_available(self) }
+    fn prepare_screen(&mut self, id: &str) -> bool { WinDesk::prepare_screen(self, id) }
+    fn try_session_mode(&mut self, id: &str, m: &DisplayMode) -> Result<(), String> { WinDesk::try_session_mode(self, id, m) }
     fn automate(&mut self, stored: &str, event: cm_platform::automation::Trigger) -> Result<(), cm_platform::automation::Error> {
         cm_platform::automation::execute(stored, event)
     }

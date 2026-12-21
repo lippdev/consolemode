@@ -47,7 +47,11 @@ Los **perfiles por juego** dan a cada juego de Steam su propia resolución, HDR,
 
 Con el proyector encendido, elige la pantalla de juego en **Sesión → Pantallas**. En **Sistema → TV → Automatización**, indica una URL de webhook (POST HTTP) o la ruta completa de un archivo local de confianza (`.cmd`, `.bat`, `.ps1`, `.exe`) para el inicio y la salida. Los botones de prueba ejecutan las acciones de inmediato. Guarda un campo vacío para desactivarlo.
 
-La espera adicional viene desactivada. Puedes dar a Windows hasta 120 segundos para detectar la pantalla. La sesión continúa en cuanto esté disponible. Pulsa **B** o **Esc** para cancelar. La acción de salida solo se ejecuta tras restaurar el escritorio correctamente.
+La espera adicional viene desactivada. Windows dispone de hasta 120 segundos para detectar la pantalla y aplicar la resolución y la frecuencia elegidas. Si el controlador rechaza el modo, Console Mode lo vuelve a intentar antes de apagar las demás pantallas. Pulsa **B** o **Esc** para cancelar. La acción de salida solo se ejecuta tras restaurar el escritorio correctamente.
+
+Con **Cerrar también el iniciador**, al finalizar la sesión Console Mode solicita el cierre de la ventana de Playnite a pantalla completa que abrió. Si Playnite ya estaba abierto, permanece abierto.
+
+Si Windows no confirma la restauración de las pantallas pero hay una pantalla principal activa, comprueba la disposición. Console Mode guarda `session-recovery-*.json` junto a la copia `.ccd` original en la carpeta de datos. Puedes iniciar otra sesión sin borrar archivos.
 
 ## API de control local
 

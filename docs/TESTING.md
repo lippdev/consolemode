@@ -6,6 +6,16 @@ Como testar em build de desenvolvimento: `dotnet build src/ConsoleMode -c Debug 
 
 > **Desde a 1.7.0 o app só tem a interface Console.** Itens antigos deste roteiro que falam da interface Desktop, de "Ajustes" ou do "modo PC" valem para a aba **Sistema** (ou não se aplicam mais, como o botão "Modo desktop" e a opção Interface). O roteiro da interface única e do tour está em "Interface única e tour guiado", no fim.
 
+## 2.0 Beta 4 — Recuperação, Playnite e projetores com EDID em espera (#242)
+
+- [ ] Com um perfil de teste, desligar uma das telas durante a restauração para provocar uma falha. Se houver uma tela principal ativa, conferir o aviso, o arquivo `session-recovery-*.json` e o backup `.ccd` original. O comando `stop` deve indicar a falha. A ação de desligar o projetor não deve executar nessa saída nem ao reabrir o aplicativo.
+- [ ] Repetir com um `session.json` da Beta 3 que aponta para uma configuração de telas que o Windows não consegue restaurar. Reabrir duas vezes. Conferir que a recuperação só tenta restaurar o registro antigo uma vez e que um novo `start` chama o webhook uma vez, sem apagar o backup anterior.
+- [ ] Em perfil isolado, testar um diário ilegível e uma restauração sem tela principal confirmada. Conferir que o diário ativo é mantido e não pode ser sobrescrito por uma nova sessão.
+- [ ] Com o Playnite fechado, ativar **Fechar o iniciador junto** no cartão do Playnite. Abrir a sessão, voltar ao PC pelo controle e repetir com `stop`. Conferir o fechamento da janela de tela cheia. Desativar a opção e conferir que o Playnite continua aberto.
+- [ ] Abrir o Playnite antes de iniciar a sessão, inclusive com um jogo em execução. Conferir que a instância anterior e o jogo permanecem abertos. Repetir com a Steam para conferir a opção de voltar à bandeja.
+- [ ] Com um projetor que anuncia o EDID mesmo desligado, selecionar 4K a 120 Hz e espera de 120 s. Ligar por webhook e conferir que um erro inicial de vídeo gera novas tentativas sem repetir o comando de energia. Confirmar que as outras telas só apagam após o Windows aceitar o modo e que o Playnite abre uma vez. Conferir HDR e VRR.
+- [ ] Com o projetor ainda indisponível, cancelar com B ou Esc durante as tentativas. Repetir deixando acabar o prazo de 15 s. Conferir a restauração sem abrir o iniciador. Desativar a espera e conferir que o ajuste de vídeo volta a ter uma única tentativa.
+
 ## 2.0 Beta 3 — Projetor, automação e WakeOn (#242)
 
 - [ ] Com o projetor ligado, escolher a tela de jogo em Sessão. Fechar e reabrir com o projetor desligado. Confirmar que as ações e a espera adicional começam desligadas em um perfil antigo.

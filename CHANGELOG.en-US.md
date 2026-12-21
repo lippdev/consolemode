@@ -4,6 +4,8 @@ English (US) release notes, mirroring CHANGELOG.md (Brazilian Portuguese). Befor
 
 ## [Unreleased]
 
+- In 2.0 Beta 4, an incomplete display restore no longer blocks new sessions when a primary display is active. Console Mode keeps the backup, retries the selected display mode within the projector timeout, and honors “Close the launcher too” for Playnite windows it opened. (#242)
+
 - In 2.0 Beta 3, System → TV → Automation can trigger webhooks or local files at session start and after desktop restoration. The app can wait up to 120 seconds for the display. The main installation accepts 1.7.1 local commands again, including those from WakeOn. (#242)
 
 - In 2.0, you can select HDMI audio while the TV display is inactive. Session settings refresh the list and the app waits for the output when the TV wakes up. (#240)

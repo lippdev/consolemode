@@ -1,16 +1,20 @@
 //! Starting the launchers and finding their windows (ported from 1.7's LaunchService and
 //! NativeWindows). Opening apps and asking windows to close; nothing here touches the screens.
 
-use std::{os::windows::{ffi::OsStringExt, process::CommandExt}, path::Path, process::Command};
+use std::{
+    os::windows::{ffi::OsStringExt, io::{AsRawHandle, FromRawHandle, OwnedHandle}, process::CommandExt},
+    path::Path, process::Command, time::{Duration, Instant},
+};
 
 use windows::{
     Win32::{
-        Foundation::{CloseHandle, HWND, LPARAM, RECT, WPARAM},
+        Foundation::{CloseHandle, HANDLE, HWND, LPARAM, RECT, WAIT_TIMEOUT, WPARAM},
         Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow},
         System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS},
+        System::Threading::{GetProcessId, WaitForSingleObject},
         UI::{
             Input::KeyboardAndMouse::{KEYEVENTF_KEYUP, VK_F11, VK_LWIN, VK_MENU, VK_RETURN, keybd_event},
-            Shell::ShellExecuteW,
+            Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW, ShellExecuteW},
             WindowsAndMessaging::{
                 EnumWindows, GetClassNameW, GetForegroundWindow, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible,
                 PostMessageW, SW_SHOWNORMAL, SetWindowPos, HWND_TOP, SWP_NOSIZE, SWP_NOZORDER, WM_CLOSE,
@@ -57,12 +61,16 @@ pub fn start_xbox() {
 
 /// Starts an exe from its own folder (emulators look for their files there), detached. Its pid.
 pub fn start_exe(exe: &str, args: &str) -> Option<u32> {
+    spawn_exe(exe, args).map(|c| c.id())
+}
+
+fn spawn_exe(exe: &str, args: &str) -> Option<std::process::Child> {
     let exe = exe.trim().trim_matches('"');
     let dir = Path::new(exe).parent().map(|p| p.to_path_buf()).unwrap_or_default();
     let mut cmd = Command::new(exe);
     cmd.current_dir(dir).creation_flags(DETACHED_PROCESS);
     if !args.trim().is_empty() { cmd.raw_arg(args.trim()); }
-    cmd.spawn().ok().map(|c| c.id())
+    cmd.spawn().ok()
 }
 
 /// Playnite's full-screen app: the folder/exe chosen in the config, the usual places, its uninstall key.
@@ -81,6 +89,58 @@ pub fn playnite_exe(custom: &str) -> Option<String> {
         if let Ok(dir) = key.get_value::<String, _>("InstallLocation") { tries.push(format!(r"{dir}\Playnite.FullscreenApp.exe")); }
     }
     tries.into_iter().find(|p| Path::new(p).exists())
+}
+
+/// Keep the process handle, including when the URI handler creates a new process. A
+/// single-instance handoff may succeed without giving us ownership of a window.
+pub struct PlayniteLaunch(Option<OwnedHandle>);
+
+pub fn start_playnite(custom: &str) -> Option<PlayniteLaunch> {
+    if let Some(exe) = playnite_exe(custom) {
+        return Some(PlayniteLaunch(Some(spawn_exe(&exe, "")?.into())));
+    }
+    let mut info = SHELLEXECUTEINFOW {
+        cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
+        fMask: SEE_MASK_NOCLOSEPROCESS,
+        lpVerb: windows::core::w!("open"),
+        lpFile: windows::core::w!("playnite://playnite/start"),
+        nShow: SW_SHOWNORMAL.0,
+        ..Default::default()
+    };
+    unsafe {
+        ShellExecuteExW(&mut info).ok()?;
+        let handle = info.hProcess;
+        Some(PlayniteLaunch((!handle.is_invalid()).then(|| OwnedHandle::from_raw_handle(handle.0))))
+    }
+}
+
+impl PlayniteLaunch {
+    /// Ask just our full-screen window to close. Never kill a process, a game, or a
+    /// pre-existing Playnite instance. An immediate stop can precede the first watch tick.
+    pub fn request_close(&self, observed: isize) -> bool {
+        let Some(handle) = &self.0 else { return false };
+        let process = HANDLE(handle.as_raw_handle());
+        let pid = unsafe { GetProcessId(process) };
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while pid != 0 && unsafe { WaitForSingleObject(process, 0) } == WAIT_TIMEOUT {
+            let visible = playnite_main_window(process_windows("Playnite.FullscreenApp"), Some(pid));
+            // Playnite can hide its original window while a game is running.
+            let hwnd = visible.map(|w| w.hwnd).unwrap_or(observed);
+            if hwnd != 0 {
+                let window = HWND(hwnd as *mut _);
+                let mut owner = 0;
+                unsafe {
+                    GetWindowThreadProcessId(window, Some(&mut owner));
+                    if owner == pid && WaitForSingleObject(process, 0) == WAIT_TIMEOUT {
+                        return PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0)).is_ok();
+                    }
+                }
+            }
+            if Instant::now() >= deadline { break; }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        false
+    }
 }
 
 /// Every running process: (pid, parent pid, exe name).
@@ -188,6 +248,20 @@ mod foreground_tests {
         assert!(!super::is_xbox_process("Playnite.FullscreenApp.exe"));
         assert!(!super::is_xbox_process("XboxGame.exe"));
     }
+
+    #[test]
+    fn playnite_closes_only_a_full_size_window_of_its_own_process() {
+        let window = |pid, size| super::Win {
+            pid, hwnd: pid as isize, title: String::new(), class: String::new(), rect: (0, 0, size, size),
+        };
+        let previous = window(10, 1440);
+        let launched = window(20, 900);
+        let splash = window(20, 200);
+        let windows = vec![previous.clone(), splash.clone(), launched];
+        assert_eq!(super::playnite_main_window(windows, Some(20)).unwrap().pid, 20);
+        assert!(super::playnite_main_window(vec![previous, splash], Some(20)).is_none());
+        assert!(!super::PlayniteLaunch(None).request_close(0));
+    }
 }
 
 fn cm_name(s: &str) -> String { let s = s.to_ascii_lowercase(); s.strip_suffix(".exe").unwrap_or(&s).to_string() }
@@ -263,7 +337,11 @@ pub fn process_windows(name: &str) -> Vec<Win> {
 pub const BIG_WINDOW_AREA: i64 = 200_000;
 
 /// Playnite's full-screen window, when it is showing.
-pub fn playnite_window() -> Option<Win> { process_windows("Playnite.FullscreenApp").into_iter().find(|w| w.area() > BIG_WINDOW_AREA) }
+pub fn playnite_window() -> Option<Win> { playnite_main_window(process_windows("Playnite.FullscreenApp"), None) }
+
+fn playnite_main_window(windows: Vec<Win>, owner: Option<u32>) -> Option<Win> {
+    windows.into_iter().find(|w| owner.is_none_or(|pid| w.pid == pid) && w.area() > BIG_WINDOW_AREA)
+}
 
 /// The window exists but is hidden or minimized (Playnite while a game it started runs).
 pub fn is_put_away(hwnd: isize) -> bool {

@@ -47,7 +47,11 @@ Les **profils par jeu** donnent à chaque jeu Steam sa propre résolution, son H
 
 Allumez le projecteur et choisissez l’écran de jeu dans **Session → Écrans**. Dans **Système → TV → Automatisation**, indiquez une URL de webhook (POST HTTP) ou le chemin complet d’un fichier local de confiance (`.cmd`, `.bat`, `.ps1`, `.exe`) pour le démarrage et la fin. Les boutons de test exécutent les actions immédiatement. Enregistrez un champ vide pour désactiver l’action.
 
-L’attente supplémentaire est désactivée par défaut. Vous pouvez laisser jusqu’à 120 secondes à Windows pour détecter l’écran. La session se poursuit dès qu’il est disponible. Appuyez sur **B** ou **Échap** pour annuler. L’action de fin ne se lance qu’après la restauration du bureau.
+L’attente supplémentaire est désactivée par défaut. Windows dispose de 120 secondes au maximum pour détecter l’écran et appliquer la résolution et la fréquence choisies. Si le pilote refuse le mode, Console Mode réessaie avant d’éteindre les autres écrans. Appuyez sur **B** ou **Échap** pour annuler. L’action de fin ne se lance qu’après la restauration du bureau.
+
+Avec **Fermer aussi le lanceur**, Console Mode demande à la fenêtre plein écran de Playnite qu’il a ouverte de se fermer en fin de session. Une instance déjà ouverte reste active.
+
+Si Windows ne confirme pas la restauration des écrans mais qu’un écran principal est actif, vérifiez la disposition. Console Mode conserve `session-recovery-*.json` et la sauvegarde `.ccd` d’origine dans le dossier de données. Vous pouvez ouvrir une nouvelle session sans supprimer de fichiers.
 
 ## API de contrôle local
 

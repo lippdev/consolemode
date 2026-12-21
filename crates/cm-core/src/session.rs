@@ -4,7 +4,7 @@
 use std::{
     collections::{HashSet, VecDeque},
     fs, io,
-    path::Path,
+    path::{Path, PathBuf},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -184,6 +184,16 @@ pub fn read_journal(path: &Path) -> Option<Journal> {
 
 pub fn delete_journal(path: &Path) -> io::Result<()> {
     match fs::remove_file(path) { Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e), _ => Ok(()) }
+}
+
+/// Retire an unconfirmed restore without losing the remaining steps or the referenced CCD backup.
+/// Only session.json is replayed on startup. Older archives must survive subsequent sessions.
+pub fn archive_journal(path: &Path) -> io::Result<PathBuf> {
+    let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
+    let archive = path.with_file_name(format!("session-recovery-{}-{stamp}.json", std::process::id()));
+    if archive.try_exists()? { return Err(io::ErrorKind::AlreadyExists.into()); }
+    fs::rename(path, &archive)?;
+    Ok(archive)
 }
 
 #[cfg(test)]

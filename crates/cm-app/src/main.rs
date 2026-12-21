@@ -101,7 +101,7 @@ fn main() {
         cm_ui::set_theme(bind::theme_index(&config));
         // a session that died mid-way (crash, power) is undone before anything else
         let journal = paths.data_dir.join("session.json");
-        if engine::recover(desk::pick(&paths.data_dir).as_mut(), &journal) { startup_log("recuperação: feita"); }
+        let recovery = engine::recover(desk::pick(&paths.data_dir).as_mut(), &journal);
         let test_launcher = args.iter().position(|a| a == "--test-launcher").and_then(|i| args.get(i + 1)).cloned();
         let test_args = args.iter().position(|a| a == "--test-args").and_then(|i| args.get(i + 1)).cloned().unwrap_or_default();
         let (mut items, steam_icon) = load_items(&config.playnite_path);
@@ -151,7 +151,10 @@ fn main() {
         if !shell_hidden { cx.activate(true); }
 
         let console = window.update(cx, |_, _, cx| cx.entity()).expect("console");
-        console.update(cx, |c, _| c.window = Some(window.into()));
+        console.update(cx, |c, cx| {
+            c.window = Some(window.into());
+            if let Some(warning) = recovery.warning() { c.show_toast(warning, cx); }
+        });
         // Small shell hook: tray, control dispatch and close policy live outside Home.
         shell::attach(console.clone(), window, &args, cx);
         // controller shortcuts, Task View, the pad as a mouse

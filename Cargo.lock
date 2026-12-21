@@ -678,7 +678,7 @@ dependencies = [
 
 [[package]]
 name = "cm-app"
-version = "2.0.0-beta.3"
+version = "2.0.0-beta.4"
 dependencies = [
  "cm-core",
  "cm-platform",
@@ -694,7 +694,7 @@ dependencies = [
 
 [[package]]
 name = "cm-core"
-version = "2.0.0-beta.3"
+version = "2.0.0-beta.4"
 dependencies = [
  "regex",
  "semver",
@@ -705,7 +705,7 @@ dependencies = [
 
 [[package]]
 name = "cm-platform"
-version = "2.0.0-beta.3"
+version = "2.0.0-beta.4"
 dependencies = [
  "cm-core",
  "gpui",
@@ -718,7 +718,7 @@ dependencies = [
 
 [[package]]
 name = "cm-ui"
-version = "2.0.0-beta.3"
+version = "2.0.0-beta.4"
 dependencies = [
  "gpui",
 ]

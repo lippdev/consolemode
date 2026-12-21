@@ -424,7 +424,7 @@ impl Console {
             Item::Game(..) => MENU_ITEMS,
             Item::Launcher(l) => match l.kind {
                 cm_core::session::Launcher::BigPicture => 6,
-                cm_core::session::Launcher::Playnite => if self.config.playnite_path.is_empty() { 5 } else { 6 },
+                cm_core::session::Launcher::Playnite => 6 + usize::from(!self.config.playnite_path.is_empty()),
                 cm_core::session::Launcher::Xbox | cm_core::session::Launcher::Custom { .. } => 4,
             },
             Item::Welcome | Item::Add => 0,
@@ -477,7 +477,7 @@ impl Console {
         if crate::custom_apps::is_custom(&self.items[self.focus]) { return self.custom_menu_activate(sel, cx); }
         if let Item::Launcher(l) = &self.items[self.focus] {
             match (l.kind.clone(), sel) {
-                (cm_core::session::Launcher::BigPicture, 4) => {
+                (cm_core::session::Launcher::BigPicture | cm_core::session::Launcher::Playnite, 4) => {
                     self.config.close_steam_on_restore = !self.config.close_steam_on_restore;
                     crate::bind::load(&mut self.session, &self.config);
                     self.save_config();
@@ -489,12 +489,12 @@ impl Console {
                     for cat in &mut self.system { crate::bind::load(&mut cat.sections, &self.config); }
                     self.save_config();
                 }
-                (cm_core::session::Launcher::Playnite, 4) => return self.pick_playnite_exe(cx),
-                (cm_core::session::Launcher::Playnite, 5) => {
+                (cm_core::session::Launcher::Playnite, 5) => return self.pick_playnite_exe(cx),
+                (cm_core::session::Launcher::Playnite, 6) => {
                     self.config.playnite_path.clear();
                     self.save_config();
                     self.refresh_playnite_icon();
-                    self.view = View::CardMenu { sel: 4 };
+                    self.view = View::CardMenu { sel: 5 };
                 }
                 _ => return,
             }
@@ -818,7 +818,7 @@ impl Console {
             launcher,
             playnite_path: c.playnite_path.clone(),
             steam_game,
-            close_steam_on_restore: c.close_steam_on_restore,
+            close_launcher: c.close_steam_on_restore,
             needs_confirm: c.confirmed_setup != setup_key,
             card_name: match &self.items[self.focus] { Item::Launcher(l) => l.name.to_string(), Item::Game(g, _) => g.name.clone(), Item::Welcome | Item::Add => String::new() },
             extras,
@@ -1042,13 +1042,15 @@ impl Console {
                 .child(item(6, glyph::PUSH_PIN, t("Fixar na Início"), small(pin.into()), cx))
                 .child(item(7, glyph::VISIBILITY_OFF, t("Esconder da Início"), div().into_any_element(), cx));
         } else if let Item::Launcher(l) = &self.items[self.focus] {
+            if matches!(l.kind, cm_core::session::Launcher::BigPicture | cm_core::session::Launcher::Playnite) {
+                let close_lbl = if self.config.close_steam_on_restore { t("Ligado") } else { t("Desligado") };
+                menu = menu.child(sep())
+                    .child(item(4, glyph::POWER, t("Fechar o iniciador junto"), small(close_lbl.into()), cx));
+            }
             match l.kind {
                 cm_core::session::Launcher::BigPicture => {
-                    let close_lbl = if self.config.close_steam_on_restore { t("Ligado") } else { t("Desligado") };
                     let games_lbl = if self.config.show_steam_games { t("Ligado") } else { t("Desligado") };
-                    menu = menu.child(sep())
-                        .child(item(4, glyph::POWER, t("Fechar o iniciador junto"), small(close_lbl.into()), cx))
-                        .child(item(5, glyph::SPORTS_ESPORTS, t(crate::settings::SHOW_STEAM_GAMES), small(games_lbl.into()), cx));
+                    menu = menu.child(item(5, glyph::SPORTS_ESPORTS, t(crate::settings::SHOW_STEAM_GAMES), small(games_lbl.into()), cx));
                 }
                 cm_core::session::Launcher::Playnite => {
                     let path_lbl = if self.config.playnite_path.is_empty() {
@@ -1056,10 +1058,9 @@ impl Console {
                     } else {
                         self.config.playnite_path.rsplit(['\\', '/']).next().unwrap_or(&self.config.playnite_path).to_string()
                     };
-                    menu = menu.child(sep())
-                        .child(item(4, glyph::FOLDER, t("Escolher app"), small(path_lbl), cx));
+                    menu = menu.child(item(5, glyph::FOLDER, t("Escolher app"), small(path_lbl), cx));
                     if !self.config.playnite_path.is_empty() {
-                        menu = menu.child(item(5, glyph::CHECK_CIRCLE, t("Automático"), div().into_any_element(), cx));
+                        menu = menu.child(item(6, glyph::CHECK_CIRCLE, t("Automático"), div().into_any_element(), cx));
                     }
                 }
                 cm_core::session::Launcher::Xbox | cm_core::session::Launcher::Custom { .. } => {}
