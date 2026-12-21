@@ -4,7 +4,7 @@
 
 **Играйте на телевизоре. При выходе настройки рабочего стола восстановятся.** Превратите ПК с Windows в **игровую консоль** одним щелчком: фокус на телевизор, остальные экраны отключаются, звук переключается, и запускается ваш игровой интерфейс. Выйдите из игры, и рабочий стол вернётся сам.
 
-[**↓ Стабильная версия 1.7.1**](https://github.com/lippdev/consolemode/releases/tag/v1.7.1)　·　[**Попробовать бету 3**](https://github.com/lippdev/consolemode/releases/tag/v2.0.0-beta.3)　·　[Официальный сайт](https://filipemoreira.dev/console-mode)
+[**↓ Стабильная версия 1.7.1**](https://github.com/lippdev/consolemode/releases/tag/v1.7.1)　·　[**Попробовать бету 4**](https://github.com/lippdev/consolemode/releases/tag/v2.0.0-beta.4)　·　[Официальный сайт](https://filipemoreira.dev/console-mode)
 
 ![Windows 10 / 11](https://img.shields.io/badge/Windows-10%20%2F%2011-263745?style=flat-square)
 [![GitHub Stars](https://img.shields.io/github/stars/lippdev/consolemode?style=flat-square&color=62efbb&label=Stars)](https://github.com/lippdev/consolemode/stargazers)

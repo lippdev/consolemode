@@ -4,7 +4,7 @@
 
 **Auf dem Fernseher spielen und danach zum gewohnten Desktop zurückkehren.** Mach deinen Windows-PC mit einem Klick zur **Spielkonsole**: Der Fernseher wird zum Hauptbildschirm, die anderen Bildschirme gehen aus, der Ton wechselt und deine Spieleoberfläche startet. Beende das Spiel und dein Schreibtisch-Setup kommt von selbst zurück.
 
-[**↓ Stabil 1.7.1**](https://github.com/lippdev/consolemode/releases/tag/v1.7.1)　·　[**Beta 3 testen**](https://github.com/lippdev/consolemode/releases/tag/v2.0.0-beta.3)　·　[Offizielle Website](https://filipemoreira.dev/console-mode)
+[**↓ Stabil 1.7.1**](https://github.com/lippdev/consolemode/releases/tag/v1.7.1)　·　[**Beta 4 testen**](https://github.com/lippdev/consolemode/releases/tag/v2.0.0-beta.4)　·　[Offizielle Website](https://filipemoreira.dev/console-mode)
 
 ![Windows 10 / 11](https://img.shields.io/badge/Windows-10%20%2F%2011-263745?style=flat-square)
 [![GitHub Stars](https://img.shields.io/github/stars/lippdev/consolemode?style=flat-square&color=62efbb&label=Stars)](https://github.com/lippdev/consolemode/stargazers)
