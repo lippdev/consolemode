@@ -4,7 +4,7 @@
 
 **Jouez sur votre téléviseur et retrouvez votre bureau en quittant le jeu.** Transformez votre PC Windows en **console de jeu** en un clic : la TV passe au premier plan, les autres écrans s'éteignent, le son bascule et votre interface de jeu se lance. Quittez le jeu et votre bureau revient tout seul.
 
-[**↓ Stable 1.7.1**](https://github.com/lippdev/consolemode/releases/tag/v1.7.1)　·　[**Essayer la bêta 3**](https://github.com/lippdev/consolemode/releases/tag/v2.0.0-beta.3)　·　[Site officiel](https://filipemoreira.dev/console-mode)
+[**↓ Stable 1.7.1**](https://github.com/lippdev/consolemode/releases/tag/v1.7.1)　·　[**Essayer la bêta 4**](https://github.com/lippdev/consolemode/releases/tag/v2.0.0-beta.4)　·　[Site officiel](https://filipemoreira.dev/console-mode)
 
 ![Windows 10 / 11](https://img.shields.io/badge/Windows-10%20%2F%2011-263745?style=flat-square)
 [![GitHub Stars](https://img.shields.io/github/stars/lippdev/consolemode?style=flat-square&color=62efbb&label=Stars)](https://github.com/lippdev/consolemode/stargazers)

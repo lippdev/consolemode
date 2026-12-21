@@ -4,7 +4,7 @@
 
 **Jogue na TV. Ao sair, tenha sua mesa de volta.** O Console Mode troca as telas e o áudio, abre seu iniciador e restaura a configuração do PC quando a sessão termina.
 
-[**↓ Estável 1.7.1**](https://github.com/lippdev/consolemode/releases/tag/v1.7.1)　·　[**Testar a Beta 3**](https://github.com/lippdev/consolemode/releases/tag/v2.0.0-beta.3)　·　[Site oficial](https://filipemoreira.dev/console-mode?lang=pt)
+[**↓ Estável 1.7.1**](https://github.com/lippdev/consolemode/releases/tag/v1.7.1)　·　[**Testar a Beta 4**](https://github.com/lippdev/consolemode/releases/tag/v2.0.0-beta.4)　·　[Site oficial](https://filipemoreira.dev/console-mode?lang=pt)
 
 ![Windows 10 / 11](https://img.shields.io/badge/Windows-10%20%2F%2011-263745?style=flat-square)
 [![GitHub Stars](https://img.shields.io/github/stars/lippdev/consolemode?style=flat-square&color=62efbb&label=Stars)](https://github.com/lippdev/consolemode/stargazers)
