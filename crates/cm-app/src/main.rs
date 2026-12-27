@@ -1,7 +1,7 @@
-//! Console Mode 2.0 Beta.
+//! Console Mode 2.0.
 //!
-//! Lives next to Console Mode 1.x without touching it: no consolemode:// link, no pipe, no mutex
-//! or startup entry of 1.x (docs/v2/PLANO.md).
+//! The primary installer upgrades 1.x in place. The compatibility package keeps its
+//! separate executable and registration. Both read the 2.x profile (docs/v2/RELEASE.md).
 //!
 //! Opens as a normal window (minimize, maximize, close). `--fullscreen` opens fullscreen on the
 //! primary screen (what a console session will use); `--quit-after <s>` is for tests.
@@ -93,7 +93,7 @@ fn main() {
         }
         let _ = std::fs::create_dir_all(&paths.data_dir);
         let _ = LOG_DIR.set(paths.data_dir.clone());
-        startup_log(&format!("Console Mode 2.0 Beta {} aberto", env!("CARGO_PKG_VERSION")));
+        startup_log(&format!("{} {} aberto", cm_core::update::PRODUCT, env!("CARGO_PKG_VERSION")));
         startup_log(&format!("config: {how:?} ({})", paths.config.display()));
         // the UI language: the saved choice, or (empty) Windows' display language
         i18n::set_language(&config.app_language);
@@ -102,6 +102,12 @@ fn main() {
         // a session that died mid-way (crash, power) is undone before anything else
         let journal = paths.data_dir.join("session.json");
         let recovery = engine::recover(desk::pick(&paths.data_dir).as_mut(), &journal);
+        let mut startup_warning = recovery.warning().or_else(|| {
+            matches!(how, cm_core::config::Loaded::Broken(_)).then(|| {
+                i18n::t("Configuração inválida. O arquivo foi preservado. Escolha a tela de jogo novamente.")
+            })
+        });
+        let normal_startup = startup_warning.is_none() && !config.read_only;
         let test_launcher = args.iter().position(|a| a == "--test-launcher").and_then(|i| args.get(i + 1)).cloned();
         let test_args = args.iter().position(|a| a == "--test-args").and_then(|i| args.get(i + 1)).cloned().unwrap_or_default();
         let (mut items, steam_icon) = load_items(&config.playnite_path);
@@ -131,11 +137,12 @@ fn main() {
             _ => WindowBounds::Windowed(Bounds::centered(None, size(px(1280.), px(720.)), cx)),
         };
         let shell_hidden = shell::starts_hidden(&args, &config);
+        let show_home = !shell_hidden && cm_core::control::initial_command(&args) == cm_core::control::Command::Show;
         let options = WindowOptions {
             show: !shell_hidden,
             window_bounds: Some(bounds),
             display_id: display.map(|d| d.id()),
-            titlebar: windowed.then(|| gpui::TitlebarOptions { title: Some("Console Mode 2.0 Beta".into()), appears_transparent: true, ..Default::default() }),
+            titlebar: windowed.then(|| gpui::TitlebarOptions { title: Some(cm_core::update::PRODUCT.into()), appears_transparent: true, ..Default::default() }),
             focus: !shell_hidden,
             app_id: Some("ConsoleMode2Alpha".into()),
             ..Default::default()
@@ -153,23 +160,27 @@ fn main() {
         let console = window.update(cx, |_, _, cx| cx.entity()).expect("console");
         console.update(cx, |c, cx| {
             c.window = Some(window.into());
-            if let Some(warning) = recovery.warning() { c.show_toast(warning, cx); }
+            if !shell_hidden {
+                if let Some(warning) = startup_warning.take() { c.show_toast(warning, cx); }
+            }
         });
         // Small shell hook: tray, control dispatch and close policy live outside Home.
         shell::attach(console.clone(), window, &args, cx);
         // controller shortcuts, Task View, the pad as a mouse
         pad_shortcuts::attach(console.clone(), shared.clone(), cx);
         console.update(cx, |c, _| c.pads = Some(shared.clone()));
-        // alpha updates: one quiet look at startup (silent unless something newer exists)
-        console.update(cx, |c, cx| c.check_updates_quietly(cx));
-        // the first start after an update: its news wait for the app to be in front
-        console.update(cx, |c, _| c.prepare_whats_new());
-        // the opening, over the first screen (only when the window opens to be used)
-        console.update(cx, |c, cx| c.begin_intro(!shell_hidden, cx));
-        // first run of 2.0: the tour (only with the window shown)
-        console.update(cx, |c, cx| if !c.config.tour_done && c.pending_whats_new.is_none() && !std::env::args().any(|a| a == "--tray") { c.start_tour(cx) });
+        // Do not cover a recovery warning with a tour, release card or startup update toast.
+        if normal_startup {
+            console.update(cx, |c, cx| c.check_updates_quietly(cx));
+            // the first start after an update: its news wait for the app to be in front
+            console.update(cx, |c, _| c.prepare_whats_new());
+            // the opening, over the first screen (only when the window opens to be used)
+            console.update(cx, |c, cx| c.begin_intro(show_home, cx));
+            // first run of 2.0: the tour (only with the window shown)
+            console.update(cx, |c, cx| if show_home && !c.config.tour_done && c.pending_whats_new.is_none() { c.start_tour(cx) });
+        }
         // Show the welcome as soon as the opening finishes, without waiting for the clock tick.
-        if console.read(cx).pending_whats_new.is_some() && !shell_hidden && cm_core::control::initial_command(&args) == cm_core::control::Command::Show {
+        if console.read(cx).pending_whats_new.is_some() && show_home {
             let welcome = console.clone();
             cx.spawn(async move |cx| {
                 while welcome.read_with(cx, |c, _| c.intro.is_some()) {
@@ -211,7 +222,15 @@ fn main() {
         cx.spawn(async move |cx| loop {
             cx.background_executor().timer(Duration::from_secs(5)).await;
             let visible = window.update(cx, |_, w, _| cm_platform::pad_win::window_visible(w)).unwrap_or(true);
-            console.update(cx, |con, cx| { con.tick(cx); con.promote_whats_new(visible, cx); con.sounds.close_when_idle(); });
+            console.update(cx, |con, cx| {
+                con.tick(cx);
+                // With --tray a five-second toast at startup would expire before the first visit.
+                if visible && con.running.is_none() {
+                    if let Some(warning) = startup_warning.take() { con.show_toast(warning, cx); }
+                }
+                con.promote_whats_new(visible, cx);
+                con.sounds.close_when_idle();
+            });
             if visible && console.read_with(cx, |con, _| con.tab == 1 && con.running.is_none()) {
                 if let Ok(outputs) = cx.background_executor().spawn(async { cm_platform::audio::list_outputs() }).await {
                     console.update(cx, |con, cx| {
@@ -236,7 +255,7 @@ fn load_items(playnite_path: &str) -> (Vec<Item>, Option<Arc<gpui::RenderImage>>
 
     let mut items = vec![Item::Launcher(Launcher {
         kind: cm_core::session::Launcher::BigPicture,
-        name: "Steam Big Picture".into(), custom_id: None, note: i18n::n("padrão"), sub: i18n::n("Abre a Steam em tela cheia. Ao fechar, suas telas voltam sozinhas."),
+        name: "Steam Big Picture".into(), custom_id: None, note: i18n::n("tela cheia"), sub: i18n::n("Abre a Steam em tela cheia. Ao fechar, suas telas voltam sozinhas."),
         icon: steam_icon.clone(), brand: Brand::STEAM, mark: steam_icon.clone(),
     })];
     if let Some(playnite) = cm_platform::launch::playnite_exe(playnite_path) {
@@ -256,8 +275,10 @@ fn load_items(playnite_path: &str) -> (Vec<Item>, Option<Arc<gpui::RenderImage>>
 
 fn image_size(p: &std::path::Path) -> Option<(u32, u32)> {
     // PNG header: width/height are big-endian at bytes 16..24
-    let b = std::fs::read(p).ok()?;
-    (b.len() > 24 && &b[1..4] == b"PNG").then(|| (u32::from_be_bytes(b[16..20].try_into().unwrap()), u32::from_be_bytes(b[20..24].try_into().unwrap())))
+    use std::io::Read;
+    let mut b = [0; 24];
+    std::fs::File::open(p).ok()?.read_exact(&mut b).ok()?;
+    (&b[..8] == b"\x89PNG\r\n\x1a\n" && &b[12..16] == b"IHDR").then(|| (u32::from_be_bytes(b[16..20].try_into().unwrap()), u32::from_be_bytes(b[20..24].try_into().unwrap())))
 }
 
 /// Startup timings go to %TEMP%ConsoleMode2-startup.log (no console in release builds).
@@ -266,14 +287,43 @@ fn image_size(p: &std::path::Path) -> Option<(u32, u32)> {
 /// stays as a mirror for development scripts.
 fn startup_log(line: &str) {
     use std::io::Write;
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _lock = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let stamp = cm_platform::local_time();
     let entry = format!("{:02}:{:02}  {line}", stamp.0, stamp.1);
     let mut targets = vec![std::env::temp_dir().join("ConsoleMode2-startup.log")];
     if let Some(dir) = LOG_DIR.get() { targets.push(dir.join("consolemode2.log")); }
     for (i, path) in targets.iter().enumerate() {
-        if i > 0 { if let Ok(m) = std::fs::metadata(path) { if m.len() > 512 * 1024 { if let Ok(t) = std::fs::read_to_string(path) { let _ = std::fs::write(path, &t[t.len() / 2..]); } } } }
+        // A byte halfway through a localized message need not be a UTF-8 character boundary.
+        if std::fs::metadata(path).is_ok_and(|m| m.len() > 512 * 1024) {
+            let _ = trim_log(path);
+        }
         if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) { let _ = writeln!(f, "{}", if i == 0 { line } else { &entry }); }
     }
 }
 
 pub static LOG_DIR: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+
+/// Bound both the profile log and the development mirror. Only read the retained tail.
+fn trim_log(path: &std::path::Path) -> std::io::Result<()> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut file = std::fs::File::open(path)?;
+    file.seek(SeekFrom::End(-262_144))?;
+    let mut tail = Vec::new();
+    file.take(262_144).read_to_end(&mut tail)?;
+    std::fs::write(path, complete_lines(&tail))
+}
+
+fn complete_lines(bytes: &[u8]) -> &[u8] {
+    bytes.iter().position(|b| *b == b'\n').map_or(&[][..], |i| &bytes[i + 1..])
+}
+
+#[cfg(test)]
+mod log_tests {
+    #[test]
+    fn log_rotation_skips_a_partial_utf8_character_and_its_line() {
+        let sample = "çá\npróxima linha\n";
+        assert_eq!(super::complete_lines(&sample.as_bytes()[1..]), "próxima linha\n".as_bytes());
+        assert!(super::complete_lines(b"one long line").is_empty());
+    }
+}

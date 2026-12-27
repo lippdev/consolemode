@@ -1,12 +1,12 @@
 //! Sessão and Sistema, PS4/PS5 style (mockup): Sistema opens on a list of categories; a category,
 //! and Sessão itself, are two panes: sections on the left, that section's options on the right.
 //!
-//! Values live in memory for now: the config file and the session engine come in fase 2.
+//! Row values are bound to the persisted profile by bind, hardware and the feature modules.
 
 use cm_ui::{Glyph, Ui, color, glyph, motion};
 use gpui::{AnimationExt, Context, Div, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, div, linear_color_stop, linear_gradient, prelude::*};
 
-use crate::{home::Console, i18n::{shown, t, tf}, input::Pad, pad_shortcuts as pads, sound::Sound, tv};
+use crate::{home::Console, i18n::{n, shown, t, tf}, input::Pad, pad_shortcuts as pads, sound::Sound, tv};
 use cm_core::shortcuts::Slot;
 
 #[path = "gaming_home_settings.rs"]
@@ -56,9 +56,9 @@ pub const INTRO_SOUND_ROW: &str = "Som da abertura";
 pub const INTRO_PREVIEW_ROW: &str = "Ver a abertura";
 pub const SHOW_STEAM_GAMES: &str = "Mostrar jogos da Steam na Início";
 
-/// Atualizações: look for a newer beta when the app opens (config `check_updates`).
 /// Hide the desktop icons during the session (1.7.1 #210).
 pub const HIDE_ICONS_ROW: &str = "Esconder os ícones da área de trabalho na sessão";
+/// Atualizações: look for a compatible update when the app opens (config `check_updates`).
 pub const CHECK_AT_START: &str = "Procurar atualizações ao abrir";
 
 /// The list of choices open beside a row (PS5 style): `sel` is the choice under the focus.
@@ -83,7 +83,7 @@ pub fn session() -> Vec<Section> {
         Section { title: "Telas", rows: vec![
             r("Tela de jogo", "Onde o jogo aparece.", choice(&["TV da sala", "Monitor 27\"", "Notebook"])),
             r("Outras telas", "Monitor 27\" e notebook.", choice(&["Desligar na sessão", "Deixar ligadas"])),
-            r("Confirmar a imagem ao iniciar", "Se você não confirmar, tudo volta sozinho.", Value::Toggle(true)),
+            r("Confirmar a imagem em toda sessão", "Uma nova tela ou resolução sempre pede confirmação. Sem resposta, o PC volta ao estado anterior.", Value::Toggle(false)),
         ]},
         Section { title: "Imagem", rows: vec![
             r("Resolução", "Aplicada ao iniciar, desfeita ao encerrar.", choice(&["3840 × 2160", "2560 × 1440", "1920 × 1080", "Não mudar"])),
@@ -92,8 +92,7 @@ pub fn session() -> Vec<Section> {
             r("VRR", "Liga o ajuste do Windows de taxa de atualização variável só na sessão. Ative também no painel da NVIDIA/AMD.", Value::Toggle(false)),
         ]},
         Section { title: "Som", rows: vec![
-            r("Saída de áudio", "", choice(&["TV (HDMI)", "Fone", "Não mudar"])),
-            r("Voltar para a saída anterior no fim", "", Value::Toggle(true)),
+            r("Saída de áudio", "Ao encerrar, o Console Mode restaura a saída anterior.", choice(&["TV (HDMI)", "Fone", "Não mudar"])),
         ]},
         Section { title: "Desempenho", rows: vec![
             r("Limite de FPS", "Via RTSS, quando instalado.", choice(&["60", "30", "120", "Sem limite"])),
@@ -103,16 +102,16 @@ pub fn session() -> Vec<Section> {
             r(HIDE_ICONS_ROW, "Para a TV ficar limpa como num console. Se eles já estavam escondidos, continuam assim.", Value::Toggle(false)),
             r("Devolver os ícones da área de trabalho ao lugar", "", Value::Toggle(true)),
             r("Fechar o iniciador junto", "Envia a Steam para a bandeja ou fecha o Playnite se a sessão o abriu.", Value::Toggle(true)),
+            r("Minimizar para a bandeja ao encerrar", "Após restaurar o PC, o Console Mode fica na bandeja. Em caso de falha, a janela continua visível.", Value::Toggle(false)),
         ]},
     ]
 }
 
 pub fn system() -> Vec<Category> {
     vec![
-        Category { icon: glyph::SPORTS_ESPORTS, title: "Controles", desc: "Layout dos botões, vibração e o controle como mouse.", sections: vec![
+        Category { icon: glyph::SPORTS_ESPORTS, title: "Controles", desc: "Layout dos botões e controle como mouse.", sections: vec![
             Section { title: "Controle", rows: vec![
                 r("Layout dos botões", "PlayStation ou Xbox, conforme o controle ligado.", choice(&["Automático", "PlayStation", "Xbox"])),
-                r("Vibrar ao navegar", "", Value::Toggle(true)),
                 r(pads::AUTO_START_ROW, "Com o Console Mode na bandeja, ligar um controle traz o app para a frente.", Value::Toggle(false)),
                 r(crate::wake::WAKE_ROW, "Deixa o adaptador sem fio Xbox, o Bluetooth ou o controle no cabo acordarem o PC da suspensão quando você aperta o botão central do controle. O Windows pede permissão de administrador. Não acorda o PC desligado ou em hibernação, e alguns PCs cortam a energia do Bluetooth ao suspender. Com “Entrar ao conectar o controle” ligado, o PC já acorda no modo console.", Value::Link(None)),
             ]},
@@ -137,7 +136,7 @@ pub fn system() -> Vec<Category> {
                 r("Volume", "", choice(&["60 %", "80 %", "100 %", "40 %", "20 %"])),
             ]},
         ]},
-        Category { icon: glyph::PALETTE, title: "Aparência", desc: "Tema, fundo da Início e tamanho da interface na TV.", sections: vec![
+        Category { icon: glyph::PALETTE, title: "Aparência", desc: "Tema, fundo do Início e animação de abertura.", sections: vec![
             Section { title: "Tema", rows: vec![
                 r("Tema", "", Value::Choice(cm_ui::THEMES.to_vec(), cm_ui::theme() as usize)),
             ]},
@@ -151,9 +150,6 @@ pub fn system() -> Vec<Category> {
                 r(INTRO_STYLE_ROW, "A do Console Mode é a oficial e, de vez em quando, o app abre de surpresa com uma inspirada em um console. Escolher um estilo aqui fixa esse estilo e acaba com as surpresas.", choice(&["Console Mode", "Inspirada no PS1", "Inspirada no PS2", "Inspirada no PS3", "Inspirada no PS4", "Inspirada no Xbox", "Inspirada no Xbox 360", "Inspirada no Xbox One", "Nenhuma (abre direto)"])),
                 r(INTRO_SOUND_ROW, "Toca um som de entrada junto com a abertura.", Value::Toggle(true)),
                 r(INTRO_PREVIEW_ROW, "Mostra agora a abertura escolhida, com o som.", Value::Link(None)),
-            ]},
-            Section { title: "Tamanho", rows: vec![
-                r("Escala da interface", "", choice(&["100 %", "110 %", "125 %", "90 %"])),
             ]},
         ]},
         Category { icon: glyph::TV, title: "TV", desc: "Ligar a TV e trocar para a entrada do PC ao entrar no modo console.", sections: vec![
@@ -181,15 +177,15 @@ pub fn system() -> Vec<Category> {
             Section { title: "Inicialização", rows: vec![
                 r("Iniciar com o Windows", "", Value::Toggle(false)),
                 r("Começar na bandeja", "Pronto para o atalho do controle.", Value::Toggle(false)),
-                r("Registrar links consolemode2alpha", "Permite abrir e controlar esta beta por links.", Value::Toggle(false)),
+                r("Registrar links consolemode2alpha", "Permite abrir e controlar o Console Mode por links.", Value::Toggle(false)),
             ]},
         ].into_iter().chain(crate::gaming_home::ENABLED.then(gaming_home_settings::section)).collect() },
-        Category { icon: glyph::SYSTEM_UPDATE, title: "Atualizações", desc: "Versão instalada e canal beta da 2.0.", sections: vec![
+        Category { icon: glyph::SYSTEM_UPDATE, title: "Atualizações", desc: "Versão instalada e canal de atualização.", sections: vec![
             Section { title: "Software", rows: vec![
-                r("Versão", "", Value::Link(Some(env!("CARGO_PKG_VERSION")))),
-                r("Canal", "", choice(&["Beta"])),
+                r("Versão", "", Value::Info(env!("CARGO_PKG_VERSION"))),
+                r("Canal", "", Value::Info(if cm_core::update::IS_PREVIEW { n("Beta") } else { n("Estável") })),
                 r("Procurar atualização", "Só olha o GitHub quando você pede, e uma vez ao abrir o app se a opção abaixo estiver ligada.", Value::Link(None)),
-                r(CHECK_AT_START, "Avisa se existir uma versão beta mais nova. Não instala nada sozinho.", Value::Toggle(true)),
+                r(CHECK_AT_START, "Avisa quando há uma nova versão. A instalação é manual.", Value::Toggle(true)),
             ]},
         ]},
         Category { icon: glyph::TRANSLATE, title: "Idioma", desc: "Idioma da interface.", sections: vec![

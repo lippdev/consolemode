@@ -98,7 +98,10 @@ pub fn redact(text: &str) -> String {
     let pem = Regex::new(r"(?s)-----BEGIN [A-Z ]+-----.*?(?:-----END [A-Z ]+-----|$)").expect("valid");
     let dpapi = Regex::new(r"dpapi:[A-Za-z0-9+/=]+").expect("valid");
     let named = Regex::new(r#"(?i)\b(token|password|passwd|secret|api[_-]?key|private[_-]?key|pairing[_-]?key|auth[_-]?key|authorization)("?\s*[:=]\s*"?)(?:bearer\s+)?[^\s",;]+"#).expect("valid");
+    // Webhook credentials often live in the path instead of a named query parameter.
+    let url = Regex::new(r#"(?i)\bhttps?://[^\s"<>]+"#).expect("valid");
     let text = pem.replace_all(text, "[redacted key]");
+    let text = url.replace_all(&text, "[redacted URL]");
     let text = dpapi.replace_all(&text, "dpapi:[redacted]");
     let text = named.replace_all(&text, "${1}${2}[redacted]");
     user_path.replace_all(&text, "${1}…").into_owned()
@@ -187,6 +190,8 @@ mod tests {
             ("\"pairingKey\": \"s3cr3t\"", "\"pairingKey\": \"[redacted]\""),
             ("Authorization: Bearer abc.def", "Authorization: [redacted]"),
             ("password=hunter2;", "password=[redacted];"),
+            ("POST http://home.local:8123/api/webhook/private-id failed", "POST [redacted URL] failed"),
+            ("HTTPS://example.org/a?key=private", "[redacted URL]"),
         ] { assert_eq!(redact(input), want); }
     }
 

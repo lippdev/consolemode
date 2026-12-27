@@ -4,6 +4,11 @@ Notas em português do Brasil; a versão em inglês (Estados Unidos) fica em `CH
 
 ## [Unreleased]
 
+- A próxima prévia da 2.0 poderá oferecer a versão estável. O app verifica se o instalador e o SHA-256 pertencem à mesma versão e adia a instalação se uma sessão começar durante o download.
+- Perfis inacessíveis ficam protegidos contra gravação. Editar uma opção do jogo preserva os outros valores importados. Corrigimos a redução de logs com acentos e a ocultação de URLs nos diagnósticos.
+- A preferência de fundo do Início passou a funcionar. A confirmação da imagem pode ser pedida em toda sessão e só vale para o modo solicitado quando ele estiver ativo e a resposta chegar a tempo. Removemos controles de vibração e escala sem efeito e esclarecemos que a saída de áudio anterior é restaurada.
+- O menu do iniciador permite escolher o padrão usado pelo WakeOn, pelo atalho 1 Click e por `consolemode://start`. É possível voltar à bandeja após uma restauração bem-sucedida. Falhas simultâneas de tela e áudio, HDR ou VRR mantêm as etapas pendentes para recuperação. Se o limite de FPS ou a visibilidade dos ícones não voltar, o app preserva o backup e avisa. (#242)
+
 - Na 2.0 Beta 4, uma restauração de telas incompleta deixa de bloquear novas sessões quando há uma tela principal ativa. O backup fica preservado. A espera do projetor inclui novas tentativas de aplicar a resolução e a frequência, e “Fechar o iniciador junto” também vale para o Playnite aberto pela sessão. (#242)
 
 - Na 2.0 Beta 3, Sistema → TV → Automação permite acionar webhooks ou arquivos locais ao iniciar a sessão e após restaurar o PC. O app pode aguardar a tela por até 120 segundos. A instalação principal volta a aceitar comandos locais da 1.7.1, como os do WakeOn. (#242)

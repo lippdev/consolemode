@@ -101,7 +101,7 @@ pub fn forward(command: Command) -> std::io::Result<()> {
                 // A newly activated process may be allowed to set foreground even when the
                 // existing instance is not. Transfer that permission to the actual pipe
                 // server before dispatch; Windows can deny this and the command still works.
-                if matches!(command, Command::Show | Command::GamingHome | Command::Start | Command::Menu) {
+                if matches!(command, Command::Show | Command::GamingHome | Command::Start | Command::StartDefault | Command::Menu) {
                     use std::os::windows::io::AsRawHandle;
                     let mut pid = 0;
                     unsafe {
@@ -316,7 +316,7 @@ pub fn set_protocol(enabled: bool) -> Result<(), String> {
         .create_subkey(control::CLASS_KEY)
         .map_err(|e| e.to_string())?;
     (|| -> std::io::Result<()> {
-        key.set_value("", &"URL:Console Mode 2.0 Beta")?;
+        key.set_value("", &format!("URL:{}", cm_core::update::PRODUCT))?;
         key.set_value("URL Protocol", &"")?;
         key.create_subkey("DefaultIcon")?.0.set_value(
             "",
@@ -487,7 +487,7 @@ impl Tray {
             let Ok(h) = CreateWindowExW(
                 WINDOW_EX_STYLE::default(),
                 class,
-                w!("Console Mode 2.0 Beta"),
+                if cm_core::update::IS_PREVIEW { w!("Console Mode 2.0 Beta") } else { w!("Console Mode") },
                 WINDOW_STYLE::default(),
                 0,
                 0,
@@ -514,7 +514,7 @@ impl Tray {
             for (d, s) in data
                 .szTip
                 .iter_mut()
-                .zip("Console Mode 2.0 Beta".encode_utf16())
+                .zip(cm_core::update::PRODUCT.encode_utf16())
             {
                 *d = s;
             }

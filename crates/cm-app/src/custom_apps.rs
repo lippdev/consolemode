@@ -43,7 +43,7 @@ impl Console {
     fn commit_custom(&mut self, mut config: Config, cx: &mut Context<Self>) -> bool {
         core::sync_selected(&mut config);
         match cm_core::config::save(&self.paths, &config) {
-            Ok(()) => { self.config = config; true }
+            Ok(()) => { self.config = config; self.save_failed.set(false); true }
             Err(e) => { self.show_toast(&tf("Não deu para salvar os apps: {0}", &[&e]), cx); false }
         }
     }
@@ -64,7 +64,7 @@ impl Console {
                         let mut config = c.config.clone();
                         config.custom_apps = core::entries(&config);
                         let app = CustomAppEntry { id: core::next_id(config.custom_apps.iter().map(|a| a.id.as_str())), path: core::clean_path(&path).into(), ..Default::default() };
-                        config.custom_app_id = app.id.clone();
+                        if config.fullscreen_mode != "customApp" { config.custom_app_id = app.id.clone(); }
                         config.custom_apps.push(app.clone());
                         if c.commit_custom(config, cx) {
                             let at = c.items.iter().position(|i| matches!(i, Item::Add)).unwrap_or(c.items.len());
@@ -86,8 +86,20 @@ impl Console {
     pub(crate) fn validate_custom_launch(&mut self, cx: &mut Context<Self>) -> bool {
         let Some(app) = self.custom_entry().cloned() else { return true };
         if let Err(p) = core::validate(&app.path) { self.sounds.play(Sound::Back); self.show_toast(problem(p), cx); return false; }
-        let mut config = self.config.clone(); config.custom_app_id = app.id; config.fullscreen_mode = "customApp".into();
-        self.commit_custom(config, cx)
+        true
+    }
+
+    /// An ordinary launch or an edit must not retarget a user's scheduled WakeOn command.
+    pub(crate) fn set_default_launcher(&mut self, cx: &mut Context<Self>) {
+        let Item::Launcher(l) = &self.items[self.focus] else { return };
+        if l.is_default(&self.config) { return; }
+        let mut config = self.config.clone();
+        config.fullscreen_mode = l.kind.mode().into();
+        if let Some(id) = &l.custom_id { config.custom_app_id = id.clone(); }
+        if self.commit_custom(config, cx) {
+            self.sounds.play(Sound::Confirm);
+            cx.notify();
+        }
     }
 
     pub(crate) fn pick_playnite_exe(&mut self, cx: &mut Context<Self>) {
@@ -131,8 +143,19 @@ impl Console {
             6 => self.view = View::Moving,
             7 => {
                 let mut config = self.config.clone();
+                // Never silently launch an unrelated custom executable after the default is removed.
+                if matches!(&self.items[self.focus], Item::Launcher(l) if l.is_default(&config)) {
+                    config.fullscreen_mode.clear();
+                }
+                let profile = self.item_profile_id(self.focus).map(|(id, _)| id);
+                if let Some(id) = profile { config.game_profiles.retain(|p| p.steam_app_id != id); }
+                let key = format!("custom:{}", app.id);
+                config.launcher_usage.remove(&key);
+                config.fse_launchers.retain(|k| k != &key);
+                if config.fse_home_launcher == key { config.fse_home_launcher.clear(); }
                 config.custom_apps.retain(|a| a.id != app.id);
                 if !self.commit_custom(config, cx) { return; }
+                if let Some(id) = profile { self.game_opts.remove(&id); }
                 self.items.remove(self.focus);
                 self.focus = self.focus.saturating_sub(1); self.prev_focus = self.focus;
                 self.view = View::Home; self.exiting = None; self.fade += 1;

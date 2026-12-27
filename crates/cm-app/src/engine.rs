@@ -133,6 +133,7 @@ pub enum Event {
     /// Asks "can you see this?" on the game screen (its rectangle in pixels, to put the window there); answer
     /// with `Command::Confirmed`.
     Confirm(Option<(i32, i32, i32, i32)>),
+    Confirmed,
     /// HDR of the game screen as it is now (None: Windows can't tell), for the session menu.
     Hdr(Option<bool>),
     /// Windows' VRR as it is now, for the session menu.
@@ -278,10 +279,14 @@ fn run(plan: Plan, mut desk: Box<dyn Desk>, journal_path: PathBuf, tx: fmpsc::Un
     send(Event::Step(0));
     if !plan.hide.is_empty() { if let Err(e) = desk.hide(&plan.hide) { return undo(&mut desk, &mut journal, &mut side, tf("Não deu para desligar as outras telas: {0}", &[&e])); } }
     send(Event::Step(1));
+    let mut mode_applied = true;
     if let Some(m) = &plan.mode {
         if timeout.is_zero() {
             // Keep the original single, best-effort attempt when extra waiting is disabled.
-            if let Err(e) = desk.set_mode(&plan.focus, m) { log(&format!("sessão: modo não aplicado: {e}")); }
+            if let Err(e) = desk.set_mode(&plan.focus, m) {
+                mode_applied = false;
+                log(&format!("sessão: modo não aplicado: {e}"));
+            }
         } else if !desk.current_mode(&plan.focus).is_some_and(|actual| m.is_met_by(&actual)) {
             if let Err(e) = wait_for_screen(started, timeout,
                 || desk.try_session_mode(&plan.focus, m).map(|()| true), &rx, progress) {
@@ -316,6 +321,11 @@ fn run(plan: Plan, mut desk: Box<dyn Desk>, journal_path: PathBuf, tx: fmpsc::Un
         let answer = rx.recv_timeout(CONFIRM_TIMEOUT);
         if !matches!(answer, Ok(Command::Confirmed(true))) {
             return undo(&mut desk, &mut journal, &mut side, t("A tela de jogo não foi confirmada; tudo voltou como estava").into());
+        }
+        // Windows may accept a nearby mode, or fall back when HDR starts. The user's
+        // answer then covers this session, not a future attempt at the requested mode.
+        if mode_applied && confirmed_mode_matches(desk.as_mut(), &plan.focus, plan.mode.as_ref()) {
+            send(Event::Confirmed);
         }
     }
 
@@ -413,6 +423,10 @@ fn run(plan: Plan, mut desk: Box<dyn Desk>, journal_path: PathBuf, tx: fmpsc::Un
     send(finish_session(desk.as_mut(), &mut side, &mut journal, &journal_path, &plan, Ok(reason)));
 }
 
+fn confirmed_mode_matches(desk: &mut dyn Desk, focus: &str, requested: Option<&DisplayMode>) -> bool {
+    requested.is_none_or(|mode| desk.current_mode(focus).is_some_and(|actual| mode.is_met_by(&actual)))
+}
+
 /// Ends the session: a game profile still in effect is undone, then everything is put back.
 fn finish_session(desk: &mut dyn Desk, side: &mut Side, journal: &mut Journal, journal_path: &Path, plan: &Plan, outcome: Result<String, String>) -> Event {
     let launcher_started = outcome.is_ok();
@@ -423,31 +437,36 @@ fn finish_session(desk: &mut dyn Desk, side: &mut Side, journal: &mut Journal, j
         sim: desk.simulated(), data_dir: side.data_dir(), big_picture: launcher_started && plan.launcher == Launcher::BigPicture,
         steam_to_tray: plan.close_launcher, parks: side.parks(), counter: side.counter(),
     };
-    if let Some(warning) = restore(desk, journal, journal_path, &r).warning() {
-        return Event::RestoreFailed(warning.into());
-    }
-    // Also pair a start action with a stop on cancellation. Never replay scripts after a crash
-    // or turn off a projector while Windows still needs the display to recover.
-    let exit_action = if launcher_started || !plan.automation.on_start.is_empty() {
+    let restored = restore(desk, journal, journal_path, &r);
+    // Pair the start and stop even on cancellation, but never turn off a projector
+    // before Windows is done with its display. An optional tool cannot hold up the TV.
+    let exit_action = if matches!(restored, RestoreOutcome::Complete | RestoreOutcome::ExtrasArchived { .. })
+        && (launcher_started || !plan.automation.on_start.is_empty()) {
         run_action(desk, &plan.automation.on_stop, Trigger::Stop)
     } else { Ok(()) };
+    if let Some(warning) = restored.warning() {
+        return Event::RestoreFailed(warning.into());
+    }
     match outcome {
-        Ok(reason) => Event::Ended(match exit_action {
-            Ok(()) => reason,
-            Err(e) => crate::tv::action_error(e).into(),
-        }),
+        Ok(reason) => match exit_action {
+            Ok(()) => Event::Ended(reason),
+            Err(e) => Event::Failed(crate::tv::action_error(e).into()),
+        },
         Err(why) => Event::Failed(why),
     }
 }
 
 #[derive(Debug, PartialEq)]
-pub enum RestoreOutcome { Complete, Archived, Pending }
+pub enum RestoreOutcome { Complete, Archived, ExtrasArchived { icons: bool, rtss: bool }, Pending }
 
 impl RestoreOutcome {
     pub fn warning(&self) -> Option<&'static str> {
         match self {
             Self::Complete => None,
             Self::Archived => Some(t("Confira as telas do PC. O Windows não confirmou a restauração. O backup foi preservado.")),
+            Self::ExtrasArchived { icons: true, rtss: true } => Some(t("Confira os ícones da área de trabalho e o limite de FPS no RTSS. O backup foi preservado.")),
+            Self::ExtrasArchived { icons: true, .. } => Some(t("Confira se os ícones da área de trabalho estão visíveis. O backup foi preservado.")),
+            Self::ExtrasArchived { .. } => Some(t("Confira o limite de FPS no RTSS. O backup foi preservado.")),
             Self::Pending => Some(t("Reabra o Console Mode para concluir a restauração da sessão")),
         }
     }
@@ -479,24 +498,31 @@ fn restore_with_fse(
     let vrr_restored = video::restore_vrr(desk, j);
     let screens = if j.displays_backup.is_empty() { Ok(()) } else { desk.restore(&j.displays_backup) };
     let audio = if j.audio_before.is_empty() { Ok(()) } else { desk.set_audio(&j.audio_before) };
-    session_extras::restore_extras(r, j);
+    let mut rest = j.remaining_after_restore(screens.is_ok(), audio.is_ok(), fse_restored, home_restored);
+    session_extras::restore_extras(r, j, &mut rest);
     if let Some(step) = &j.tv { desk.tv_back(step, r.data_dir); }
     if let Err(error) = &screens { log(&format!("restauração: as telas não voltaram por completo ({error})")); }
     if let Err(error) = &audio { log(&format!("restauração: o áudio não voltou ({error})")); }
 
-    let mut rest = j.remaining_after_restore(screens.is_ok(), audio.is_ok(), fse_restored, home_restored);
     if !hdr_on_restored { rest.hdr_turned_on = j.hdr_turned_on.clone(); }
     if !hdr_off_restored { rest.hdr_turned_off = j.hdr_turned_off.clone(); }
     if !vrr_restored { rest.vrr = j.vrr.clone(); }
-    let complete = fse_restored && home_restored && screens.is_ok() && audio.is_ok()
+    let other_steps_done = fse_restored && home_restored && audio.is_ok()
         && hdr_on_restored && hdr_off_restored && vrr_restored;
+    persist_restore(desk, journal_path, j, &rest, screens.is_ok(), other_steps_done)
+}
+
+fn persist_restore(desk: &dyn Desk, journal_path: &Path, j: &Journal, rest: &Journal, screens_done: bool, other_steps_done: bool) -> RestoreOutcome {
+    let icons = rest.desktop_icons_hidden;
+    let rtss = rest.rtss.is_some();
+    let complete = screens_done && other_steps_done && !icons && !rtss;
     let persisted = if complete { session::delete_journal(journal_path) }
-        else { session::write_journal(journal_path, &rest) };
+        else { session::write_journal(journal_path, rest) };
     match persisted {
         Ok(()) => {
             // Keep the backup if the recovery record could not be updated or removed.
-            if screens.is_ok() && j.displays_backup.ends_with(".ccd") {
-                let _ = std::fs::remove_file(&j.displays_backup);
+            if screens_done && !desk.simulated() {
+                remove_desk_backup(journal_path, Path::new(&j.displays_backup));
             }
             if complete {
                 log("restauração: concluída");
@@ -504,11 +530,15 @@ fn restore_with_fse(
             }
             // A stale display layout can never match after a monitor is removed. Don't replay
             // it forever or let the next session overwrite the only copy of the old setup.
-            if screens.is_err() && fse_restored && home_restored && desk.desktop_available() {
+            // Never retire a pending audio, HDR, VRR or Home repair along with a stale layout.
+            // A removed RTSS installation must not lock out Play forever. Preserve the old
+            // limit and icon visibility in the archive and surface the specific warning.
+            let extras_only = screens_done && (icons || rtss);
+            if other_steps_done && (extras_only || (!screens_done && desk.desktop_available())) {
                 match session::archive_journal(journal_path) {
                     Ok(path) => {
-                        log(&format!("restauração: tela principal ativa, backup preservado em {}", path.display()));
-                        return RestoreOutcome::Archived;
+                        log(&format!("restauração: backup preservado em {}", path.display()));
+                        return if extras_only { RestoreOutcome::ExtrasArchived { icons, rtss } } else { RestoreOutcome::Archived };
                     }
                     Err(e) => log(&format!("restauração: falha ao arquivar o diário ({e})")),
                 }
@@ -521,6 +551,16 @@ fn restore_with_fse(
             RestoreOutcome::Pending
         }
     }
+}
+
+/// WinDesk writes an absolute, canonical `desk-<pid>-<timestamp>.ccd` next to the
+/// journal. Never delete an unrelated path supplied by an old or damaged record.
+fn remove_desk_backup(journal: &Path, backup: &Path) {
+    let Some(name) = backup.file_name().and_then(|n| n.to_str()) else { return };
+    let Some((pid, stamp)) = name.strip_prefix("desk-").and_then(|s| s.strip_suffix(".ccd")).and_then(|s| s.split_once('-')) else { return };
+    if pid.parse::<u32>().is_err() || stamp.parse::<u128>().is_err() { return; }
+    let Some(dir) = journal.parent().and_then(|p| p.canonicalize().ok()) else { return };
+    if backup.parent() == Some(dir.as_path()) { let _ = std::fs::remove_file(backup); }
 }
 
 /// Following one launcher (1.7's Tick, the exit rules are in cm_core::session).
@@ -639,6 +679,18 @@ pub fn recover(desk: &mut dyn Desk, journal_path: &Path) -> RestoreOutcome {
 mod tests {
     use super::*;
     use cm_core::tv::TvRestore;
+
+    #[test]
+    fn a_fallback_mode_is_not_remembered_as_the_requested_mode() {
+        let mut desk = SimulatedDesk::default();
+        let target = DisplayMode { width: 3840, height: 2160, frequency: 120 };
+        assert!(confirmed_mode_matches(&mut desk, "TV", None));
+        assert!(!confirmed_mode_matches(&mut desk, "TV", Some(&target)));
+        desk.mode = Some(DisplayMode { frequency: 60, ..target.clone() });
+        assert!(!confirmed_mode_matches(&mut desk, "TV", Some(&target)));
+        desk.mode = Some(DisplayMode { frequency: 119, ..target.clone() });
+        assert!(confirmed_mode_matches(&mut desk, "TV", Some(&target)));
+    }
 
     #[test]
     fn discovery_is_optional_immediate_or_bounded() {
@@ -916,6 +968,58 @@ mod tests {
     fn archives(dir: &Path) -> Vec<PathBuf> {
         std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path())
             .filter(|p| p.file_name().unwrap().to_string_lossy().starts_with("session-recovery-")).collect()
+    }
+
+    #[test]
+    fn cleanup_only_removes_a_generated_display_backup_next_to_its_journal() {
+        let dir = std::env::temp_dir().join(format!("cm2-backup-scope-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("other")).unwrap();
+        let dir = dir.canonicalize().unwrap();
+        let journal = dir.join("session.json");
+        let ours = dir.join("desk-1-2.ccd");
+        for path in [dir.join("other").join("desk-1-2.ccd"), dir.join("profile.ccd"), dir.join("desk-not-ours.ccd"), ours.clone()] {
+            std::fs::write(&path, b"sample").unwrap();
+            remove_desk_backup(&journal, &path);
+            assert_eq!(path.exists(), path != ours);
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn optional_restore_failures_remain_visible_without_blocking_the_next_session() {
+        let dir = std::env::temp_dir().join(format!("cm2-recovery-extras-{}", std::process::id()));
+        let (path, mut j) = journal_with_tv(&dir);
+        j.rtss = Some(session::RtssBackup { framerate_limit: 97, limiter_enabled: true });
+        j.desktop_icons_hidden = true;
+        let desk = Recorder { calls: Vec::new(), screens_ok: true, audio_ok: true, primary: true };
+        let mut rest = j.remaining_after_restore(true, true, true, true);
+        rest.rtss = j.rtss.clone();
+        rest.desktop_icons_hidden = true;
+        let result = persist_restore(&desk, &path, &j, &rest, true, true);
+        assert_eq!(result, RestoreOutcome::ExtrasArchived { icons: true, rtss: true });
+        assert!(result.warning().is_some());
+        assert!(!path.exists());
+        let saved = session::read_journal(&archives(&dir)[0]).unwrap();
+        assert_eq!(saved.rtss, j.rtss);
+        assert!(saved.desktop_icons_hidden && saved.tv.is_none() && saved.displays_backup.is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn desktop_alone_does_not_retire_a_failed_audio_restore() {
+        let dir = std::env::temp_dir().join(format!("cm2-recovery-audio-{}", std::process::id()));
+        let (path, mut j) = journal_with_tv(&dir);
+        j.audio_before = "headphones".into();
+        session::write_journal(&path, &j).unwrap();
+        let mut desk = Recorder { calls: Vec::new(), screens_ok: false, audio_ok: false, primary: true };
+        assert_eq!(recover(&mut desk, &path), RestoreOutcome::Pending);
+        assert_eq!(session::read_journal(&path).unwrap().audio_before, "headphones");
+        assert!(archives(&dir).is_empty());
+        desk.audio_ok = true;
+        assert_eq!(recover(&mut desk, &path), RestoreOutcome::Archived);
+        assert!(session::read_journal(&archives(&dir)[0]).unwrap().audio_before.is_empty());
+        assert_eq!(desk.calls, ["telas", "áudio", "tv 10.0.0.2", "telas", "áudio"]);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

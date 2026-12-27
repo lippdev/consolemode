@@ -53,6 +53,10 @@ Avec **Fermer aussi le lanceur**, Console Mode demande à la fenêtre plein écr
 
 Si Windows ne confirme pas la restauration des écrans mais qu’un écran principal est actif, vérifiez la disposition. Console Mode conserve `session-recovery-*.json` et la sauvegarde `.ccd` d’origine dans le dossier de données. Vous pouvez ouvrir une nouvelle session sans supprimer de fichiers.
 
+**Dans la prochaine version préliminaire.** Ouvrez le menu à trois points de Steam, de Playnite ou d’une application personnalisée et choisissez **Définir comme lanceur par défaut**. WakeOn, le raccourci 1 Click et `consolemode://start` utilisent ce choix. Il reste en vigueur si vous ouvrez une autre application manuellement. Si vous supprimez le lanceur par défaut, choisissez-en un autre.
+
+Dans **Session → À la fin**, activez **Réduire dans la zone de notification en fin de session** pour revenir au bureau après une restauration réussie. Cette option est désactivée par défaut. Si la restauration du son, du HDR ou du VRR échoue également, le journal de récupération reste actif. Vérifiez vos appareils et rouvrez Console Mode avant la session suivante.
+
 ## API de contrôle local
 
 L’installation principale prend en charge l’API d’origine. L’installation parallèle utilise uniquement `ConsoleMode2Alpha.Control`. Pendant l’attente de `start`, vous pouvez envoyer `status` ou `stop` via une autre connexion.

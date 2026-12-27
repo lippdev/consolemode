@@ -20,6 +20,8 @@ pub enum Command {
     Show,
     GamingHome,
     Start,
+    /// Forwarded 1.x URI. The 2.0 start command keeps its focused-card semantics.
+    StartDefault,
     Stop,
     Menu,
     Status,
@@ -31,6 +33,7 @@ impl Command {
             Self::Show => "show",
             Self::GamingHome => "gaming-home",
             Self::Start => "start",
+            Self::StartDefault => "start-default",
             Self::Stop => "stop",
             Self::Menu => "menu",
             Self::Status => "status",
@@ -42,6 +45,7 @@ impl Command {
             "show" => Some(Self::Show),
             "gaming-home" => Some(Self::GamingHome),
             "start" => Some(Self::Start),
+            "start-default" => Some(Self::StartDefault),
             "stop" => Some(Self::Stop),
             "menu" => Some(Self::Menu),
             "status" => Some(Self::Status),
@@ -68,11 +72,21 @@ pub fn parse_uri(s: &str) -> Option<Command> {
         return None;
     }
     let action = rest.trim_start_matches('/').split(['/', '?', '#']).next()?;
-    Command::parse(action).filter(|c| *c != Command::Status)
+    match Command::parse(action)? {
+        Command::Start if scheme.eq_ignore_ascii_case("consolemode") => Some(Command::StartDefault),
+        Command::Status | Command::StartDefault => None,
+        command => Some(command),
+    }
 }
 pub fn initial_command(args: &[String]) -> Command {
+    // The 1.7.1 "Console Mode 1 Click" desktop shortcut is retained in place by Setup.
+    let primary = args.first().and_then(|exe| exe.rsplit(['/', '\\']).next())
+        .is_some_and(|exe| exe.eq_ignore_ascii_case("ConsoleMode.exe"));
     args.iter()
-        .find_map(|a| parse_uri(a).or_else(|| a.strip_prefix("--").and_then(Command::parse)))
+        .find_map(|a| parse_uri(a).or_else(|| {
+            let command = Command::parse(a.strip_prefix("--")?)?;
+            Some(if primary && command == Command::Start { Command::StartDefault } else { command })
+        }))
         .unwrap_or(Command::Show)
 }
 // Executable paths cannot contain quotes on Windows; reject malformed input rather than register it.
@@ -141,8 +155,13 @@ mod tests {
     }
     #[test]
     fn legacy_and_alpha_links_work() {
+        let command = initial_command(&["ConsoleMode.exe".into(), "ConsoleMode://START/".into()]);
+        assert_eq!(command, Command::StartDefault);
+        assert_eq!(initial_command(&[r"C:\Programs\Console Mode\ConsoleMode.exe".into(), "--start".into()]), command);
+        assert_eq!(initial_command(&["ConsoleMode2.exe".into(), "--start".into()]), Command::Start);
+        assert_eq!(parse_request(&format!(r#"{{"cmd":"{}"}}"#, command.name())), Some(command));
+        assert!(!legacy_command(command));
         for uri in [
-            "consolemode://start",
             "consolemode2alpha://START/",
             "CONSOLEMODE2ALPHA:start?x=1",
             "consolemode2alpha:///start#x",
@@ -151,6 +170,7 @@ mod tests {
         }
         for uri in [
             "consolemode://exit",
+            "consolemode://start-default",
             "consolemode2alpha://status",
             "consolemode2alpha://exit",
             "consolemode2alpha://bad",

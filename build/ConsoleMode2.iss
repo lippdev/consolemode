@@ -15,7 +15,11 @@
   #define Arch "x64"
 #endif
 
-#define AppName "Console Mode 2.0 Beta"
+#ifdef StableRelease
+  #define AppName "Console Mode"
+#else
+  #define AppName "Console Mode 2.0 Beta"
+#endif
 #ifdef AlphaUpgrade
   #define AppExe "ConsoleMode2.exe"
   #define RunName "ConsoleMode2Alpha"
@@ -79,18 +83,18 @@ Name: "fr"; MessagesFile: "compiler:Languages\French.isl"
 Name: "ru"; MessagesFile: "compiler:Languages\Russian.isl"
 
 [CustomMessages]
-ptbr.LaunchApp=Abrir o Console Mode 2.0 Beta
-en.LaunchApp=Open Console Mode 2.0 Beta
-es.LaunchApp=Abrir Console Mode 2.0 Beta
-de.LaunchApp=Console Mode 2.0 Beta öffnen
-fr.LaunchApp=Ouvrir Console Mode 2.0 Beta
-ru.LaunchApp=Открыть Console Mode 2.0 Beta
-ptbr.RemoveHomeFirst=Remova primeiro o registro da Home do Modo Xbox em Ajustes do Console Mode 2.0 Beta.
-en.RemoveHomeFirst=Remove the Xbox Mode Home registration in Console Mode 2.0 Beta Settings before uninstalling.
-es.RemoveHomeFirst=Elimina el registro de la pantalla de inicio del modo Xbox en los ajustes de Console Mode 2.0 Beta antes de desinstalar.
-de.RemoveHomeFirst=Entferne vor der Deinstallation die Registrierung als Xbox-Modus-Start-App in den Einstellungen von Console Mode 2.0 Beta.
-fr.RemoveHomeFirst=Supprimez l’inscription de l’application d’accueil du mode Xbox dans les paramètres de Console Mode 2.0 Beta avant de désinstaller.
-ru.RemoveHomeFirst=Перед удалением отключите регистрацию домашнего приложения режима Xbox в настройках Console Mode 2.0 Beta.
+ptbr.LaunchApp=Abrir o {#AppName}
+en.LaunchApp=Open {#AppName}
+es.LaunchApp=Abrir {#AppName}
+de.LaunchApp={#AppName} öffnen
+fr.LaunchApp=Ouvrir {#AppName}
+ru.LaunchApp=Открыть {#AppName}
+ptbr.RemoveHomeFirst=Escolha outra Home do modo Xbox no Windows. Na pasta de instalação, execute {#AppExe} --fse-remove e tente desinstalar novamente.
+en.RemoveHomeFirst=Select another Xbox Mode Home in Windows. Run {#AppExe} --fse-remove from the installation folder, then retry uninstalling.
+es.RemoveHomeFirst=Elige otra pantalla de inicio del modo Xbox en Windows. Ejecuta {#AppExe} --fse-remove desde la carpeta de instalación y vuelve a intentar la desinstalación.
+de.RemoveHomeFirst=Wähle in Windows eine andere Start-App für den Xbox-Modus. Führe im Installationsordner {#AppExe} --fse-remove aus und versuche die Deinstallation erneut.
+fr.RemoveHomeFirst=Choisissez un autre accueil du mode Xbox dans Windows. Lancez {#AppExe} --fse-remove depuis le dossier d’installation, puis réessayez la désinstallation.
+ru.RemoveHomeFirst=Выберите другое главное приложение режима Xbox в Windows. Запустите {#AppExe} --fse-remove из папки установки и повторите удаление.
 
 [Files]
 Source: "{#SourceDir}\ConsoleMode2.exe"; DestName: "{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion

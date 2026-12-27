@@ -1,6 +1,4 @@
-//! What opens over the Home (mockup): the card menu (Y), moving a card, the session menu (☰) and
-//! the "opening" screen. There is no session engine yet (fase 2): opening a game is a preview that
-//! changes nothing, and the session menu says it is outside a session.
+//! Card options, session menu and the launch, confirmation and restore sequence.
 
 use std::{sync::Arc, time::Duration};
 
@@ -17,6 +15,10 @@ use crate::{
     settings::Value,
     sound::Sound,
 };
+
+fn should_hide_after_session(event: &crate::engine::Event, config: &cm_core::config::Config, tray: bool, warning: bool) -> bool {
+    config.tray_after_session && tray && !warning && matches!(event, crate::engine::Event::Ended(_))
+}
 
 /// Per-game settings in the card menu ("Ao abrir este jogo"), in this order.
 pub(crate) const GAME_OPTS: [(char, &str); 4] =
@@ -254,7 +256,6 @@ impl Console {
                     let yes = p == Pad::A;
                     if matches!(p, Pad::A | Pad::B) {
                         let _ = r.commands.send(crate::engine::Command::Confirmed(yes));
-                        if yes { self.config.confirmed_setup = r.setup_key.clone(); self.save_config(); }
                         self.view = View::Launch { step: 3 };
                     }
                 }
@@ -419,6 +420,10 @@ impl Console {
     }
 
     fn base_card_menu_len(&self) -> usize {
+        self.launcher_options_len() + usize::from(matches!(self.items[self.focus], Item::Launcher(_)))
+    }
+
+    fn launcher_options_len(&self) -> usize {
         if crate::custom_apps::is_custom(&self.items[self.focus]) { return 8; }
         match &self.items[self.focus] {
             Item::Game(..) => MENU_ITEMS,
@@ -467,12 +472,14 @@ impl Console {
             if let Some((id, name)) = self.item_profile_id(self.focus) {
                 let values = self.game_opts.entry(id).or_insert_with(game_defaults);
                 values[sel - 1].activate();
-                let values = values.clone();
-                crate::bind::store_game(&values, self.config.profile_mut(id, &name));
+                crate::bind::store_game_option(sel - 1, &values[sel - 1], self.config.profile_mut(id, &name));
                 self.save_config();
                 self.sounds.play(Sound::Confirm);
             }
             return;
+        }
+        if matches!(self.items[self.focus], Item::Launcher(_)) && sel == self.launcher_options_len() {
+            return self.set_default_launcher(cx);
         }
         if crate::custom_apps::is_custom(&self.items[self.focus]) { return self.custom_menu_activate(sel, cx); }
         if let Item::Launcher(l) = &self.items[self.focus] {
@@ -781,15 +788,23 @@ impl Console {
         self.launch(true, cx);
     }
 
-    fn launch(&mut self, allow_fse: bool, cx: &mut Context<Self>) {
-        if matches!(self.items[self.focus], Item::Add) { return self.add_custom_app(cx); }
-        if !self.validate_custom_launch(cx) { return; }
-        // a session is already running: Jogar shows its menu
-        if self.running.is_some() { return self.open_guide(cx); }
-        if !self.config.is_session_ready() {
+    pub(crate) fn launch_blocked(&mut self, cx: &mut Context<Self>) -> bool {
+        let message = if self.config.read_only {
+            t("Falha ao ler a configuração. Verifique o arquivo e reabra o app. Sessões e salvamento estão pausados.")
+        } else if self.custom_editor.is_some() || self.picking_app || self.shortcut_capture.is_some() || self.tv_testing {
+            t("Aguarde, ainda estou trabalhando nisso.")
+        } else if !self.config.is_session_ready() {
             self.sounds.play(Sound::Back);
-            return self.show_toast(t("Escolha a tela de jogo em Sessão antes de jogar"), cx);
-        }
+            t("Escolha a tela de jogo em Sessão antes de jogar")
+        } else { return false };
+        self.show_toast(message, cx);
+        true
+    }
+
+    fn launch(&mut self, allow_fse: bool, cx: &mut Context<Self>) {
+        if self.running.is_some() { return self.open_guide(cx); }
+        if matches!(self.items[self.focus], Item::Add) { return self.add_custom_app(cx); }
+        if self.launch_blocked(cx) || !self.validate_custom_launch(cx) { return; }
         let profile = self.item_profile_id(self.focus).and_then(|(id, _)| self.config.profile(id).cloned());
         let c = &self.config;
         let (launcher, steam_game) = match &self.items[self.focus] {
@@ -819,12 +834,15 @@ impl Console {
             playnite_path: c.playnite_path.clone(),
             steam_game,
             close_launcher: c.close_steam_on_restore,
-            needs_confirm: c.confirmed_setup != setup_key,
+            needs_confirm: c.confirm_every_session || c.confirmed_setup != setup_key,
             card_name: match &self.items[self.focus] { Item::Launcher(l) => l.name.to_string(), Item::Game(g, _) => g.name.clone(), Item::Welcome | Item::Add => String::new() },
             extras,
             tv: c.tv.clone(),
             automation: c.session_automation.clone(),
         };
+        if self.intro.take().is_some() { self.sounds.stop_boot(); }
+        if let Some(notice) = self.whats_new.take() { self.pending_whats_new = Some(notice); }
+        self.dropdown = None;
         let desk = crate::desk::pick(&self.paths.data_dir);
         let simulated = desk.simulated();
         let journal = self.paths.data_dir.join("session.json");
@@ -843,13 +861,17 @@ impl Console {
         self.launch_task = Some(cx.spawn(async move |this, cx| {
             use futures::StreamExt;
             use crate::engine::Event;
+            let mut action_failed = false;
             while let Some(ev) = events.next().await {
+                action_failed |= matches!(ev, Event::ActionFailed(_));
                 let restore_failed = matches!(ev, Event::RestoreFailed(_));
                 let ended = restore_failed || matches!(ev, Event::Ended(_) | Event::Failed(_));
                 let running = matches!(ev, Event::Running);
                 let confirm = if let Event::Confirm(rect) = &ev { Some(*rect) } else { None };
                 let mut return_to_pc = false;
+                let mut to_tray = false;
                 let _ = this.update(cx, |c, cx| {
+                    let tray_candidate = should_hide_after_session(&ev, &c.config, c.tray_available, action_failed);
                     match ev {
                         Event::ActionFailed(error) => c.show_toast(crate::tv::action_error(error), cx),
                         Event::Waiting(seconds) => {
@@ -863,6 +885,13 @@ impl Console {
                         }
                         Event::Step(n) => c.view = View::Launch { step: n + 1 },
                         Event::Confirm(_) => { c.view = View::Confirm; c.app_in_front = true; }
+                        Event::Confirmed => {
+                            // Only the worker knows whether the answer beat the rollback deadline.
+                            if let Some(r) = &c.running {
+                                c.config.confirmed_setup = r.setup_key.clone();
+                                c.save_config();
+                            }
+                        }
                         Event::Running => {
                             if let Some(r) = &mut c.running { r.legacy.running(r.shell_launcher.mode()); }
                             if let Some(key) = usage_key.as_ref().filter(|_| !simulated) {
@@ -881,9 +910,14 @@ impl Console {
                             return_to_pc = c.return_to_pc_pending;
                             c.session_hdr = None;
                             c.session_vrr = None;
-                            c.app_in_front = true;
+                            to_tray = tray_candidate && !return_to_pc && !c.save_failed.get();
+                            c.app_in_front = !to_tray;
+                            c.windows_focused = false;
+                            c.guide_from_tray = false;
+                            c.drop_guide_tour();
+                            c.live_thumbs.borrow_mut().clear();
                             c.view = View::Home;
-                            c.toast = Some((why, std::time::Instant::now()));
+                            c.toast = (!to_tray).then(|| (why, std::time::Instant::now()));
                         }
                     }
                     cx.notify();
@@ -898,8 +932,16 @@ impl Console {
                 if running {
                     // the launcher takes the screen: the app steps aside (the session menu brings it back)
                     cx.background_executor().timer(Duration::from_millis(900)).await;
-                    let _ = this.update(cx, |c, cx| { if matches!(c.view, View::Launch { .. }) { c.view = View::Home; } c.app_in_front = false; cx.notify(); });
-                    if let Some(w) = window { let _ = cx.update_window(w, |_, w, _| crate::stage::step_aside(w)); }
+                    let step_aside = this.update(cx, |c, cx| {
+                        if !matches!(c.view, View::Launch { .. }) { return false; }
+                        c.view = View::Home;
+                        c.app_in_front = false;
+                        cx.notify();
+                        true
+                    }).unwrap_or(false);
+                    if let Some(w) = window.filter(|_| step_aside) {
+                        let _ = cx.update_window(w, |_, w, _| crate::stage::step_aside(w));
+                    }
                 }
                 if ended {
                     if return_to_pc {
@@ -907,8 +949,14 @@ impl Console {
                         break;
                     }
                     if let Some(w) = window {
-                        let _ = cx.update_window(w, |_, w, _| crate::stage::back_home(w));
+                        let _ = cx.update_window(w, |_, w, _| {
+                            w.set_background_appearance(gpui::WindowBackgroundAppearance::Opaque);
+                            if to_tray { crate::stage::back_to_tray(w); } else { crate::stage::back_home(w); }
+                        });
+                        if to_tray { break; }
                         cx.background_executor().timer(Duration::from_millis(250)).await;
+                        // A new session, menu or tray command may have superseded this return.
+                        if !this.read_with(cx, |c, _| c.running.is_none() && c.app_in_front && matches!(c.view, View::Home)).unwrap_or(false) { break; }
                         let _ = cx.update_window(w, |_, w, _| crate::stage::back_home_front(w));
                         crate::startup_log("Sessão: tentativa direta de trazer Home para frente");
                         let _ = this.update(cx, |c, cx| c.rescue_home_foreground(cx));
@@ -930,12 +978,16 @@ impl Console {
     }
 
     pub(crate) fn toast_view(&self, ui: &Ui) -> Option<Div> {
-        let (text, at) = self.toast.as_ref()?;
-        if at.elapsed() > Duration::from_secs(6) { return None; }
+        let (text, animation) = match &self.toast {
+            Some((text, at)) if at.elapsed() <= Duration::from_secs(6) => (text.as_str(), 0usize),
+            _ if self.config.read_only => (t("Falha ao ler a configuração. Verifique o arquivo e reabra o app. Sessões e salvamento estão pausados."), 1),
+            _ if self.save_failed.get() => (t("Não foi possível salvar as alterações. Confira o espaço livre e as permissões da pasta."), 2),
+            _ => return None,
+        };
         Some(div().absolute().top(ui.u(124.)).left_0().w_full().flex().justify_center()
-            .child(div().px(ui.u(28.)).py(ui.u(14.)).rounded_full().bg(color::panel()).border(ui.u(1.)).border_color(color::white(0.1)).text_size(ui.u(22.))
-                .child(SharedString::from(text.clone())))
-            .with_animation(("toast", at.elapsed().as_millis() as usize / 100_000), motion::out(motion::SMALL), |el, t| el.opacity(t)))
+            .child(div().max_w(ui.u(1480.)).px(ui.u(28.)).py(ui.u(14.)).rounded_full().bg(color::panel()).border(ui.u(1.)).border_color(color::white(0.1)).text_size(ui.u(22.))
+                .child(SharedString::from(text.to_owned())))
+            .with_animation(("toast", animation), motion::out(motion::SMALL), |el, t| el.opacity(t)))
             .map(|d| div().child(d))
     }
 
@@ -990,10 +1042,8 @@ impl Console {
         if let Some(i) = self.steam_icon.as_ref().filter(|_| game.is_some()) { steam = steam.child(img(ImageSource::Render(crate::home::sharp(i, ui, 19.))).size(ui.u(19.))); }
         let subtitle = if let Some(g) = game {
             tf("Steam · última vez {0}", &[&ago(g.last_played, self.now)])
-        } else if app.is_some() {
-            t("App próprio").into()
         } else if let Item::Launcher(l) = &self.items[self.focus] {
-            t(l.note).into()
+            if app.is_some() && !l.is_default(&self.config) { t("App próprio").into() } else { t(l.note_for(&self.config)).into() }
         } else {
             String::new()
         };
@@ -1067,6 +1117,11 @@ impl Console {
             }
         }
 
+        if let Item::Launcher(l) = &self.items[self.focus] {
+            let selected = l.is_default(&self.config);
+            let check = if selected { div().child(ui.icon(glyph::CHECK_CIRCLE, 24., color::accent())) } else { div() };
+            menu = menu.child(item(self.launcher_options_len(), glyph::PUSH_PIN, t("Usar como iniciador padrão"), check.into_any_element(), cx));
+        }
         if let Some(index) = self.fse_menu_index() {
             let enabled = wants_fse;
             let state = div().flex().items_center().gap(ui.u(12.))
@@ -1143,7 +1198,7 @@ impl Console {
     pub(crate) fn launch_view(&self, ui: &Ui, step: usize) -> Div {
         let status = match self.running.as_ref() {
             Some(r) if r.waiting_seconds > 0 => tf("Aguardando a tela de jogo · {0} s", &[&r.waiting_seconds]),
-            Some(r) if r.simulated => t("Simulação: nesta beta as telas, o áudio e o HDR ainda não mudam").to_owned(),
+            Some(r) if r.simulated => t("Simulação sem alterar telas, áudio ou HDR.").to_owned(),
             _ => t("Preparando a sessão").to_owned(),
         };
         let hdr = if matches!(self.session[1].rows[2].value, Value::Toggle(true)) { format!(" · {}", t("HDR ligado")) } else { String::new() };
@@ -1293,6 +1348,27 @@ impl Console {
                 },
             ),
         })
+    }
+}
+
+#[cfg(test)]
+mod tray_tests {
+    use super::should_hide_after_session;
+    use crate::engine::Event;
+    use cm_core::config::Config;
+
+    #[test]
+    fn tray_needs_opt_in_a_working_icon_and_a_clean_end() {
+        let mut config = Config::default();
+        let end = Event::Ended(String::new());
+        assert!(!should_hide_after_session(&end, &config, true, false));
+        config.tray_after_session = true;
+        assert!(should_hide_after_session(&end, &config, true, false));
+        assert!(!should_hide_after_session(&end, &config, false, false));
+        assert!(!should_hide_after_session(&end, &config, true, true));
+        for event in [Event::Restoring, Event::Failed(String::new()), Event::RestoreFailed(String::new())] {
+            assert!(!should_hide_after_session(&event, &config, true, false));
+        }
     }
 }
 

@@ -96,7 +96,7 @@ pub const INACTIVE_NOTE: &str = n(" · inativa");
 pub struct Hardware { pub screens: Vec<Screen>, pub outputs: Vec<AudioOutput> }
 
 /// Labels live as long as the app (choices hold `&'static str`); a handful of short strings.
-fn leak(s: String) -> &'static str { Box::leak(s.into_boxed_str()) }
+fn label_for(s: String) -> &'static str { crate::settings::intern(&s) }
 
 impl Hardware {
     #[cfg(windows)]
@@ -111,7 +111,7 @@ impl Hardware {
             let biggest = d.supported_modes.iter().max_by_key(|m| m.width * m.height).map(|m| (m.width, m.height)).unwrap_or((1920, 1080));
             let current = d.current_mode.as_ref().filter(|_| d.active);
             screens.push(Screen {
-                id: d.stable_id.clone(), label: leak(label), modes: d.supported_modes.iter().map(|m| (m.width, m.height, m.refresh_hz)).collect(),
+                id: d.stable_id.clone(), label: label_for(label), modes: d.supported_modes.iter().map(|m| (m.width, m.height, m.refresh_hz)).collect(),
                 pos: d.position.filter(|_| d.active), size: current.map(|m| (m.width, m.height)).unwrap_or(biggest),
                 hz: current.map(|m| m.refresh_hz), active: d.active,
             });
@@ -204,7 +204,19 @@ impl Hardware {
     /// The Telas, Imagem and Som rows from this PC and the config (rebuilt whenever one changes).
     pub fn fill(&self, sections: &mut [Section], c: &Config) {
         self.fill_audio(sections, c);
-        if self.screens.is_empty() { return; }
+        if self.screens.is_empty() {
+            // Enumeration may fail after resume. Do not offer the example devices as real choices.
+            for row in sections.iter_mut().flat_map(|s| &mut s.rows) {
+                match row.title {
+                    "Tela de jogo" | "Outras telas" | "Resolução" | "Taxa de atualização" => {
+                        row.value = Value::Info(n("Nenhuma tela detectada"));
+                        row.desc = "";
+                    }
+                    _ => {}
+                }
+            }
+            return;
+        }
         let saved_offline = c.is_session_ready() && self.screen(&c.focus_monitor).is_none();
         let focus = self.screen(&c.focus_monitor).map(|s| s.id.clone()).unwrap_or_else(|| c.focus_monitor.clone());
         let mode = c.monitor_modes.get(&focus).cloned();
@@ -226,7 +238,7 @@ impl Hardware {
                     if saved_offline && let Some(m) = &mode {
                         o.push(crate::settings::intern(&format!("{} × {}", m.width, m.height)));
                     }
-                    o.extend(self.resolutions(&focus).into_iter().map(|(w, h)| leak(format!("{w} × {h}"))));
+                    o.extend(self.resolutions(&focus).into_iter().map(|(w, h)| label_for(format!("{w} × {h}"))));
                     let i = mode.as_ref().and_then(|m| o.iter().position(|l| *l == format!("{} × {}", m.width, m.height))).unwrap_or(0);
                     Value::Choice(o, i)
                 }
@@ -235,7 +247,7 @@ impl Hardware {
                     if saved_offline && let Some(m) = &mode && m.frequency > 0 {
                         o.push(crate::settings::intern(&format!("{} Hz", m.frequency)));
                     }
-                    if let Some(m) = &mode { o.extend(self.rates(&focus, m.width, m.height).into_iter().map(|r| leak(format!("{r} Hz")))); }
+                    if let Some(m) = &mode { o.extend(self.rates(&focus, m.width, m.height).into_iter().map(|r| label_for(format!("{r} Hz")))); }
                     let i = mode.as_ref().and_then(|m| o.iter().position(|l| *l == format!("{} Hz", m.frequency))).unwrap_or(0);
                     Value::Choice(o, i)
                 }
@@ -246,7 +258,7 @@ impl Hardware {
                     // the screens the config really turns off (1.7 may have left one out on purpose)
                     let off = |s: &&Screen| if c.hide_monitors.is_empty() { s.id != focus } else { c.hide_monitors.iter().any(|h| h.eq_ignore_ascii_case(&s.id)) };
                     let others: Vec<&str> = self.screens.iter().filter(off).map(|s| s.label.split(" · ").next().unwrap_or(s.label)).collect();
-                    if others.is_empty() { n("Não há outras telas.") } else { leak(others.join(", ")) }
+                    if others.is_empty() { n("Não há outras telas.") } else { label_for(others.join(", ")) }
                 }
                 _ => row.desc,
             };
@@ -306,7 +318,7 @@ impl Hardware {
 
 }
 
-fn parse_res(l: &str) -> Option<(u32, u32)> {
+pub(crate) fn parse_res(l: &str) -> Option<(u32, u32)> {
     let (w, h) = l.split_once(" × ")?;
     Some((w.parse().ok()?, h.parse().ok()?))
 }
@@ -327,6 +339,17 @@ mod tests {
     }
 
     fn row<'a>(s: &'a mut [Section], title: &str) -> &'a mut Value { &mut s.iter_mut().flat_map(|x| x.rows.iter_mut()).find(|r| r.title == title).unwrap().value }
+
+    #[test]
+    fn enumeration_failure_does_not_offer_fake_devices() {
+        let mut session = settings::session();
+        let mut h = hw();
+        h.screens.clear();
+        h.fill(&mut session, &Config::default());
+        for name in ["Tela de jogo", "Outras telas", "Resolução", "Taxa de atualização"] {
+            assert!(!row(&mut session, name).is_interactive());
+        }
+    }
 
     #[test]
     fn inactive_hdmi_survives_reordering_and_legacy_profiles() {

@@ -1,4 +1,4 @@
-//! Alpha updates: look for a newer `v2.*` pre-release, download its setup, verify it, run it.
+//! Look for a compatible 2.x release, download its setup, verify it, run it.
 //! The rules (what counts as newer, which assets, the hash) are in `cm_core::update`; this is the
 //! part that touches the network and the disk. Network only on a user action or the startup check.
 
@@ -12,9 +12,9 @@ const MAX_CHECKSUM: usize = 4 << 10;
 const MAX_SETUP: u64 = 400 << 20;
 const DETACHED_PROCESS: u32 = 0x0000_0008;
 
-fn user_agent(current: &str) -> String { format!("ConsoleMode2Alpha/{current}") }
+fn user_agent(current: &str) -> String { format!("ConsoleMode/{current}") }
 
-/// The newest alpha above `current`, or None when up to date. Blocking: call off the UI thread.
+/// The newest compatible version above `current`, or None when up to date. Call off the UI thread.
 pub fn check(current: &str) -> Result<Option<Update>, String> {
     let body = crate::http::get(&update::releases_url(), &user_agent(current), "application/vnd.github+json", MAX_LIST)?;
     update::pick(&String::from_utf8_lossy(&body), current)
@@ -29,7 +29,7 @@ pub fn download(u: &Update, current: &str, progress: &mut dyn FnMut(f32)) -> Res
     let expected = update::expected_hash(&String::from_utf8_lossy(&checksum), u.github_digest.as_deref())?;
 
     let dir = std::env::temp_dir().join("ConsoleMode2Update");
-    let _ = std::fs::remove_dir_all(&dir);
+    // Separate and primary installs share the temp root. Only replace our own files.
     std::fs::create_dir_all(&dir).map_err(|e| format!("pasta temporária: {e}"))?;
     let setup = update::setup_asset(cm_core::control::primary_install());
     let part = dir.join(format!("{setup}.part"));
@@ -43,7 +43,10 @@ pub fn download(u: &Update, current: &str, progress: &mut dyn FnMut(f32)) -> Res
         let _ = std::fs::remove_file(&part);
         return Err("o arquivo baixado não confere com o SHA-256 publicado".into());
     }
-    std::fs::rename(&part, &file).map_err(|e| format!("guardar o instalador: {e}"))?;
+    if let Err(e) = std::fs::rename(&part, &file) {
+        let _ = std::fs::remove_file(&part);
+        return Err(format!("guardar o instalador: {e}"));
+    }
     Ok(file)
 }
 

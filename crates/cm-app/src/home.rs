@@ -134,6 +134,8 @@ const TABS: [&str; 3] = [n("Início"), n("Sessão"), n("Sistema")];
 
 pub struct Console {
     pub(crate) config: Config,
+    pub(crate) save_failed: std::cell::Cell<bool>,
+    pub(crate) tray_available: bool,
     pub(crate) custom_editor: Option<crate::custom_apps::Editor>,
     pub(crate) picking_app: bool,
     pub(crate) paths: Paths,
@@ -270,6 +272,7 @@ impl Console {
         sounds.style = crate::sound::Style::from_config(&config.sound_style);
         sounds.volume = config.sound_volume;
         Self {
+            save_failed: Default::default(), tray_available: false,
             custom_editor: None, picking_app: false, running: None, return_to_pc_pending: false, toast: None, window: None, app_in_front: true, hardware,
             config, paths, items, hidden_games: games, steam_icon, focus: 0, tab: 0, controller: None, batteries: Vec::new(), battery_alarms: HashMap::new(), guide_tour: None, guide_from_tray: false, intro: None, intro_run: 0, wake: Default::default(), report_busy: false, tv_testing: false, helper_rows: Default::default(), shortcut_capture: None, pads: None, pending_whats_new: None, whats_new: None, clock: cm_platform::local_time(), now: unix_now(),
             welcome_target: None, welcome_scroll: Default::default(),
@@ -334,28 +337,37 @@ impl Console {
             }
             _ => false,
         }) else { return };
-        self.set_focus(index, cx);
+        self.start_external_card(index, cx);
+    }
+
+    // An external command must not retarget the card underneath an editor or file picker.
+    fn start_external_card(&mut self, index: usize, cx: &mut Context<Self>) {
+        if self.running.is_some() || self.launch_blocked(cx) { return; }
+        if self.focus != index {
+            if matches!(self.view, View::CardMenu { .. } | View::Moving) { self.view = View::Home; }
+            self.exiting = None;
+            self.set_focus(index, cx);
+        }
         self.start_launch(cx);
     }
 
-    /// WakeOn uses the saved 1.x launcher, even when a different card currently has focus.
-    pub(crate) fn start_from_legacy(&mut self, cx: &mut Context<Self>) {
-        let custom = cm_core::custom_apps::selected(&self.config.custom_apps, &self.config.custom_app_id);
-        let Some(index) = self.items.iter().position(|item| match item {
-            Item::Launcher(l) => l.kind.mode() == self.config.fullscreen_mode &&
-                l.custom_id.as_ref().is_none_or(|id| custom.is_some_and(|app| id == &app.id)),
-            _ => false,
-        }) else { return };
-        self.set_focus(index, cx);
-        self.start_launch(cx);
+    /// WakeOn and consolemode://start use the saved launcher even with another card focused.
+    pub(crate) fn start_from_default(&mut self, cx: &mut Context<Self>) {
+        let Some(index) = self.items.iter().position(|item| matches!(item, Item::Launcher(l) if l.is_default(&self.config))) else {
+            return self.show_toast(t("Iniciador padrão indisponível. Escolha outro no menu de opções de um iniciador."), cx);
+        };
+        self.start_external_card(index, cx);
     }
 
     pub(crate) fn start_from_shell(&mut self, cx: &mut Context<Self>) {
-        if self.running.is_none() && matches!(self.items[self.focus], Item::Welcome) {
-            let Some(launcher) = self.items.iter().position(|item| matches!(item, Item::Launcher(_))) else { return };
-            self.set_focus(launcher, cx);
+        if matches!(self.items[self.focus], Item::Welcome | Item::Add) {
+            // An injected development launcher stays first for isolated simulations.
+            let Some(launcher) = self.items.iter().position(|item| matches!(item, Item::Launcher(l)
+                if matches!(l.kind, cm_core::session::Launcher::Custom { .. }) && l.custom_id.is_none()))
+            else { return self.start_from_default(cx) };
+            return self.start_external_card(launcher, cx);
         }
-        self.start_launch(cx);
+        self.start_external_card(self.focus, cx);
     }
 
     fn set_focus(&mut self, next: usize, cx: &mut Context<Self>) {
@@ -367,9 +379,9 @@ impl Console {
         } else {
             let current = if self.items[self.focus].is_welcome() {
                 Some(Backdrop::Brand(self.welcome_brand(), None))
-            } else {
+            } else if self.config.show_item_art {
                 self.items[self.focus].background()
-            };
+            } else { None };
             let (mut layers, alpha) = match self.backdrop_transition.take() {
                 Some(transition) if transition.progress() < 1. => {
                     let alpha = transition.progress();
@@ -464,7 +476,10 @@ impl Console {
 
     /// Saves the config now (it is small; every change is written at once, atomically).
     pub(crate) fn save_config(&self) {
-        if let Err(e) = cm_core::config::save(&self.paths, &self.config) { crate::startup_log(&format!("config: could not save: {e}")); }
+        if self.config.read_only { return; }
+        let result = cm_core::config::save(&self.paths, &self.config);
+        self.save_failed.set(result.is_err());
+        if let Err(e) = result { crate::startup_log(&format!("config: falha ao salvar: {e}")); }
     }
 
     pub fn tick(&mut self, cx: &mut Context<Self>) {
@@ -512,7 +527,7 @@ impl Console {
     fn tile_name(&self, it: &Item) -> (String, String) {
         match it {
             Item::Game(g, _) => (g.name.clone(), ago(g.last_played, self.now)),
-            Item::Launcher(l) => (l.shown_name().to_string(), t(l.note).to_string()),
+            Item::Launcher(l) => (l.shown_name().to_string(), t(l.note_for(&self.config)).to_string()),
             Item::Welcome => (t("Boas-vindas").into(), String::new()),
             Item::Add => (t("Adicionar app").to_string(), t("qualquer programa").to_string()),
         }
@@ -644,8 +659,8 @@ impl Console {
         let mut current = surface();
         if self.items[self.focus].is_welcome() {
             current = current.child(self.welcome_backdrop(ui, animate));
-        } else if let Some(backdrop) = self.items[self.focus].background() {
-            current = current.child(backdrop.element(ui));
+        } else if self.config.show_item_art {
+            if let Some(backdrop) = self.items[self.focus].background() { current = current.child(backdrop.element(ui)); }
         }
         if let Some(transition) = self.backdrop_transition.as_ref().filter(|t| !motion::reduced() && t.progress() < 1.) {
             for (backdrop, alpha) in &transition.layers {
@@ -1003,6 +1018,16 @@ pub(crate) fn short_res(r: &str) -> String {
 }
 
 impl Launcher {
+    pub(crate) fn is_default(&self, config: &Config) -> bool {
+        self.kind.mode() == config.fullscreen_mode && self.custom_id.as_deref().is_none_or(|id| {
+            cm_core::custom_apps::selected(&config.custom_apps, &config.custom_app_id).is_some_and(|app| id == app.id)
+        })
+    }
+
+    pub(crate) fn note_for(&self, config: &Config) -> &'static str {
+        if self.is_default(config) { n("padrão") } else { self.note }
+    }
+
     /// The card's name in the language in use ("Modo Xbox"); a custom app keeps its own name.
     pub fn shown_name(&self) -> SharedString { t(&self.name).to_string().into() }
 }
@@ -1016,5 +1041,29 @@ pub(crate) fn ago(last_played: u64, now: u64) -> String {
         1 => t("ontem").into(),
         2..=30 => tn("há {0} dias", d),
         _ => { let m = (d + 15) / 30; if m == 1 { t("há 1 mês").into() } else { tn("há {0} meses", m) } }
+    }
+}
+
+#[cfg(test)]
+mod launcher_tests {
+    use super::*;
+    use cm_core::custom_apps::CustomAppEntry;
+
+    #[test]
+    fn only_the_selected_custom_launcher_matches_the_automation_default() {
+        let mut config = Config::default();
+        let app = |id: &str| CustomAppEntry { id: id.into(), path: format!("{id}.exe"), ..Default::default() };
+        config.custom_apps = vec![app("1"), app("2")];
+        let launcher = |id: &str| Launcher {
+            kind: app(id).launcher(), custom_id: Some(id.into()), name: "app".into(),
+            note: "", sub: "", icon: None, mark: None, brand: Brand::NEUTRAL,
+        };
+        assert!(!launcher("1").is_default(&config));
+        config.fullscreen_mode = "customApp".into();
+        config.custom_app_id = "2".into();
+        assert!(!launcher("1").is_default(&config));
+        assert!(launcher("2").is_default(&config));
+        config.fullscreen_mode.clear();
+        assert!(!launcher("2").is_default(&config));
     }
 }

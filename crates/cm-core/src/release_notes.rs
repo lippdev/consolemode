@@ -126,7 +126,8 @@ pub fn decide(last_run: &str, current: &str, saved: Option<&Saved>, language: &s
     let notice = Notice {
         version: current.to_string(),
         line: mine.and_then(|s| first_line(Some(&s.notes), language)),
-        url: mine.map(|s| s.page_url.clone()).filter(|u| u.starts_with("https://")).unwrap_or_else(|| release_url(repository, current)),
+        // The notes file can outlive an installer. Only open the page of the installed version.
+        url: release_url(repository, current),
     };
     (Some(notice), current.to_string())
 }
@@ -234,6 +235,8 @@ mod tests {
         }
         // a link that is not https is not followed
         let mut s = saved("2.0.0-alpha.2");
+        s.page_url = "https://example.com/unrelated".into();
+        assert_eq!(decide("2.0.0-alpha.1", "2.0.0-alpha.2", Some(&s), "pt-BR", "r/r").0.unwrap().url, release_url("r/r", "2.0.0-alpha.2"));
         s.page_url = "file:///C:/x".into();
         assert!(decide("2.0.0-alpha.1", "2.0.0-alpha.2", Some(&s), "pt-BR", "r/r").0.unwrap().url.starts_with("https://github.com/r/r/"));
     }

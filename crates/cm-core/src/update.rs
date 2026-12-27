@@ -1,9 +1,9 @@
-//! Alpha update channel of Console Mode 2 (pure logic; the network lives in cm-platform).
+//! Update channels of Console Mode 2 (pure logic; the network lives in cm-platform).
 //!
-//! Releases come from GitHub (`REPOSITORY`). Only tags `v2.*` that are pre-releases and carry both
-//! the setup and its `.sha256` are ever offered, so 2.0 never offers 1.7 and 1.x tags are ignored.
+//! A preview can graduate to stable. Stable installs stay on stable and the separate
+//! preview never offers the in-place installer. Both require a matching checksum.
 //! The idea is the one of 1.7's `UpdateIntegrity.cs`: nothing is run before its SHA-256 matches.
-//! Asset naming and how to cut an alpha: docs/v2/RELEASE.md.
+//! Asset naming and release procedure: docs/v2/RELEASE.md.
 
 use std::{fs::File, io::Read, path::Path};
 
@@ -12,7 +12,10 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 pub const REPOSITORY: &str = "lippdev/consolemode";
-/// The installer of every alpha; the checksum is `<SETUP_ASSET>.sha256`.
+pub const IS_PREVIEW: bool = !env!("CARGO_PKG_VERSION_PRE").is_empty();
+pub const PRODUCT: &str = if IS_PREVIEW { "Console Mode 2.0 Beta" } else { "Console Mode" };
+pub const CHANNEL: &str = if IS_PREVIEW { "beta" } else { "stable" };
+/// Separate preview identity, retained for previous testers and installer compatibility checks.
 pub const SETUP_ASSET: &str = "ConsoleMode2Alpha-Setup-x64.exe";
 pub fn setup_asset(primary: bool) -> &'static str {
     if primary { "ConsoleMode-Setup-x64.exe" } else { SETUP_ASSET }
@@ -41,13 +44,13 @@ pub fn releases_url() -> String { format!("https://api.github.com/repos/{REPOSIT
 /// Downloads must come from this repository's release assets, never from anywhere else.
 pub fn is_trusted_url(url: &str) -> bool { url.starts_with(&format!("https://github.com/{REPOSITORY}/releases/download/")) }
 
-/// `v2.0.0-alpha.3` → 2.0.0-alpha.3; anything that is not a `v2.x` pre-release tag → None.
+/// Only canonical 2.x release tags, without build metadata.
 pub fn parse_tag(tag: &str) -> Option<Version> {
     let v = Version::parse(tag.strip_prefix('v')?).ok()?;
-    (v.major == MAJOR && !v.pre.is_empty()).then_some(v)
+    (v.major == MAJOR && v.build.is_empty()).then_some(v)
 }
 
-/// The newest alpha above `current` in a GitHub "list releases" response, or None when up to date.
+/// The newest compatible release above `current`, or None when up to date.
 pub fn pick(releases_json: &str, current: &str) -> Result<Option<Update>, String> {
     pick_for(releases_json, current, crate::control::primary_install())
 }
@@ -62,12 +65,22 @@ fn pick_for(releases_json: &str, current: &str, primary: bool) -> Result<Option<
     for r in list {
         let text = |k: &str| r.get(k).and_then(Value::as_str).unwrap_or("");
         if r.get("draft").and_then(Value::as_bool).unwrap_or(true) { continue; }
-        if !r.get("prerelease").and_then(Value::as_bool).unwrap_or(false) { continue; }
-        let Some(version) = parse_tag(text("tag_name")) else { continue };
-        if version <= current || best.as_ref().is_some_and(|(b, _)| version <= *b) { continue; }
-        let Some((setup, digest)) = asset(r, setup_name) else { continue };
-        let Some((checksum, _)) = asset(r, &checksum_name) else { continue };
-        let page = if text("html_url").is_empty() { format!("https://github.com/{REPOSITORY}/releases") } else { text("html_url").to_string() };
+        let tag = text("tag_name");
+        let Some(version) = parse_tag(tag) else { continue };
+        let preview = !version.pre.is_empty();
+        if r.get("prerelease").and_then(Value::as_bool) != Some(preview) { continue; }
+        if preview && current.pre.is_empty() { continue; }
+        if preview && primary && !matches!(version.pre.as_str().split('.').next(), Some("beta" | "rc")) { continue; }
+        if !preview && !primary { continue; }
+        if version <= current { continue; }
+        // Prefer graduating to a published stable version over joining the next beta cycle.
+        if let Some((previous, _)) = &best {
+            let rank = |v: &Version| v.pre.is_empty();
+            if (rank(&version), &version) <= (rank(previous), previous) { continue; }
+        }
+        let Some((setup, digest)) = asset(r, tag, setup_name) else { continue };
+        let Some((checksum, _)) = asset(r, tag, &checksum_name) else { continue };
+        let page = format!("https://github.com/{REPOSITORY}/releases/tag/{tag}");
         best = Some((version.clone(), Update {
             version: version.to_string(), tag: text("tag_name").to_string(), notes: text("body").to_string(), page_url: page,
             setup_url: setup, checksum_url: checksum, github_digest: digest,
@@ -77,12 +90,13 @@ fn pick_for(releases_json: &str, current: &str, primary: bool) -> Result<Option<
 }
 
 /// An uploaded asset by exact name: its download URL (trusted ones only) and GitHub's digest.
-fn asset(release: &Value, name: &str) -> Option<(String, Option<String>)> {
+fn asset(release: &Value, tag: &str, name: &str) -> Option<(String, Option<String>)> {
     release.get("assets")?.as_array()?.iter().find_map(|a| {
         if a.get("name")?.as_str()? != name { return None; }
         if a.get("state").and_then(Value::as_str).is_some_and(|s| s != "uploaded") { return None; }
         let url = a.get("browser_download_url")?.as_str()?;
-        is_trusted_url(url).then(|| (url.to_string(), a.get("digest").and_then(Value::as_str).map(str::to_string)))
+        (url == format!("https://github.com/{REPOSITORY}/releases/download/{tag}/{name}"))
+            .then(|| (url.to_string(), a.get("digest").and_then(Value::as_str).map(str::to_string)))
     })
 }
 
@@ -131,6 +145,44 @@ mod tests {
         format!(r#"{{"tag_name":"{tag}","prerelease":{prerelease},"draft":{draft},"html_url":"https://github.com/lippdev/consolemode/releases/tag/{tag}","body":"notes","assets":[{}]}}"#, assets.join(","))
     }
     fn list(rs: &[String]) -> String { format!("[{}]", rs.join(",")) }
+
+    fn main_release(tag: &str, preview: bool) -> String {
+        release(tag, preview, false, true).replace("ConsoleMode2Alpha-", "ConsoleMode-")
+    }
+
+    #[test]
+    fn preview_graduates_to_stable_and_stays_there() {
+        let stable = main_release("v2.0.0", false);
+        let feed = list(&[main_release("v2.0.0-rc.1", true), stable.clone()]);
+        let u = pick_for(&feed, "2.0.0-beta.5", true).unwrap().unwrap();
+        assert_eq!(u.version, "2.0.0");
+        assert_eq!(u.setup_url, format!("{BASE}/v2.0.0/ConsoleMode-Setup-x64.exe"));
+        assert_eq!(pick_for(&feed, "2.0.0", true).unwrap(), None);
+        assert_eq!(pick_for(&list(&[stable]), "2.0.0-beta.5", false).unwrap(), None);
+        let feed = list(&[main_release("v2.1.0-beta.1", true), main_release("v2.0.1", false)]);
+        assert_eq!(pick_for(&feed, "2.0.0", true).unwrap().unwrap().version, "2.0.1");
+        assert_eq!(pick_for(&feed, "2.0.1", true).unwrap(), None);
+        assert_eq!(pick_for(&feed, "2.0.0-beta.5", true).unwrap().unwrap().version, "2.0.1");
+        let feed = list(&[main_release("v2.0.0", false), main_release("v2.1.0-beta.1", true)]);
+        assert_eq!(pick_for(&feed, "2.0.0-rc.1", true).unwrap().unwrap().version, "2.0.0");
+    }
+
+    #[test]
+    fn rejects_drafts_mislabelled_releases_and_cross_version_assets() {
+        let stable = main_release("v2.0.0", false);
+        let feed = list(&[
+            stable.replace(r#""draft":false"#, r#""draft":true"#),
+            main_release("v2.0.0", true),
+            main_release("v2.0.0-rc.1", false),
+            main_release("v2.0.0+build", false),
+            main_release("v2.1.0-alpha.1", true),
+            main_release("v2.1.0-dev.1", true),
+            stable.replace("download/v2.0.0/", "download/v2.0.0-beta.4/"),
+            stable.replace("ConsoleMode-Setup-x64.exe.sha256", "other.sha256"),
+            stable.replace(r#""prerelease":false,"#, ""),
+        ]);
+        assert_eq!(pick_for(&feed, "2.0.0-beta.5", true).unwrap(), None);
+    }
 
     #[test]
     fn beta_updates_keep_the_installation_identity() {

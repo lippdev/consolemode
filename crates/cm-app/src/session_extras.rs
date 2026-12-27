@@ -41,6 +41,8 @@ pub struct Extras {
     /// back to when the game closes.
     pub session_mode: Option<DisplayMode>,
     pub session_hdr: bool,
+    /// The card can override the launch limit. Keep the session's limit for the return to Steam.
+    pub session_fps_limit: u32,
 }
 
 impl Extras {
@@ -55,6 +57,7 @@ impl Extras {
             profiles: c.game_profiles.clone(),
             session_mode: c.monitor_modes.get(&c.focus_monitor).cloned(),
             session_hdr: c.hdr_enable,
+            session_fps_limit: c.fps_limit,
         }
     }
 }
@@ -145,7 +148,10 @@ impl Side {
             if self.sim { log("RTSS (simulado): contador de FPS seria exibido"); } else if rtss::is_installed() {
                 // in the journal first: a crash while it shows must still clear it
                 j.rtss_overlay = true;
-                let _ = session::write_journal(journal_path, j);
+                if let Err(e) = session::write_journal(journal_path, j) {
+                    j.rtss_overlay = false;
+                    return log(&format!("RTSS: não foi possível gravar o diário ({e}), contador não aplicado"));
+                }
                 if !self.counter.apply(&self.cfg.fps_overlay, &self.cfg.overlay_layout) { log("RTSS: o contador de FPS não pôde ser exibido"); }
             }
         }
@@ -163,7 +169,10 @@ impl Side {
             match rtss.backup() {
                 Ok(b) => {
                     j.rtss = Some(b);
-                    if session::write_journal(journal_path, j).is_err() { return log("RTSS: não deu para gravar o diário; limite de FPS não aplicado"); }
+                    if session::write_journal(journal_path, j).is_err() {
+                        j.rtss = None;
+                        return log("RTSS: não deu para gravar o diário, limite de FPS não aplicado");
+                    }
                     self.rtss_backed_up = true;
                 }
                 Err(e) => return log(&format!("RTSS: não foi possível ler as configurações atuais ({e}); limite de FPS não aplicado")),
@@ -214,7 +223,7 @@ impl Side {
     fn read_baseline(&self, desk: &mut dyn Desk, focus: &str, app_id: u32) -> Baseline {
         if self.card_game == Some(app_id) {
             // the plan already put this game's screen settings on; the session's own are the way back
-            return Baseline { mode: self.cfg.session_mode.clone(), hdr: Some(self.cfg.session_hdr), fps: Some(self.cfg.fps_limit), audio: desk.audio_default() };
+            return Baseline { mode: self.cfg.session_mode.clone(), hdr: Some(self.cfg.session_hdr), fps: Some(self.cfg.session_fps_limit), audio: desk.audio_default() };
         }
         Baseline { mode: desk.current_mode(focus), hdr: desk.hdr_state(focus), fps: Some(self.fps_now), audio: desk.audio_default() }
     }
@@ -291,13 +300,16 @@ pub fn steam_to_tray(setting: bool, sim: bool) {
 /// Puts back what the extras changed, from the journal alone (so a crash is undone too): the
 /// pointer, the icons (in the background: Explorer reshuffles them a moment after the screens
 /// return, sometimes more than once) and RTSS.
-pub fn restore_extras(r: &Restore, j: &Journal) {
+pub fn restore_extras(r: &Restore, j: &Journal, remaining: &mut Journal) {
     if j.desktop_icons_hidden {
         if r.sim { log("ícones (simulado): apareceriam de novo"); } else {
-            log(match cm_platform::desktop_icons::set_hidden(false) {
-                Ok(_) => "Ícones da área de trabalho: visíveis de novo".into(),
-                Err(e) => format!("Ícones da área de trabalho: não foi possível mostrar de novo: {e}"),
-            }.as_str());
+            match cm_platform::desktop_icons::set_hidden(false) {
+                Ok(_) => log("Ícones da área de trabalho: visíveis de novo"),
+                Err(e) => {
+                    remaining.desktop_icons_hidden = true;
+                    log(&format!("Ícones da área de trabalho: não foi possível mostrar de novo: {e}"));
+                }
+            }
         }
     }
     if !j.desktop_icons.is_empty() {
@@ -311,7 +323,10 @@ pub fn restore_extras(r: &Restore, j: &Journal) {
         if r.sim { log("RTSS (simulado): limite voltaria ao de antes"); } else {
             match Rtss::open(r.data_dir).and_then(|rtss| rtss.restore(Some(b))) {
                 Ok(()) => log(&format!("RTSS: limite de volta a {} (limitador {})", b.framerate_limit, if b.limiter_enabled { "ligado" } else { "desligado" })),
-                Err(e) => log(&format!("RTSS: não foi possível restaurar: {e}")),
+                Err(e) => {
+                    remaining.rtss = Some(b.clone());
+                    log(&format!("RTSS: não foi possível restaurar: {e}"));
+                }
             }
         }
     }
@@ -330,4 +345,19 @@ fn restore_icons_later(saved: Vec<DesktopIcon>) {
         }
         log(&format!("Ícones da área de trabalho: {total} reposicionados"));
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn direct_card_returns_to_the_session_fps_limit() {
+        let c = Config { fps_limit: 120, ..Default::default() };
+        let mut settings = Extras::from_config(&c);
+        settings.fps_limit = 60;
+        let side = Side::new(settings, true, Path::new("."), false, Some(42));
+        let mut desk = crate::engine::SimulatedDesk::default();
+        assert_eq!(side.read_baseline(&mut desk, "screen", 42).fps, Some(120));
+    }
 }

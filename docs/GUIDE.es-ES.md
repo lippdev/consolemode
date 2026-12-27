@@ -53,6 +53,10 @@ Con **Cerrar también el iniciador**, al finalizar la sesión Console Mode solic
 
 Si Windows no confirma la restauración de las pantallas pero hay una pantalla principal activa, comprueba la disposición. Console Mode guarda `session-recovery-*.json` junto a la copia `.ccd` original en la carpeta de datos. Puedes iniciar otra sesión sin borrar archivos.
 
+**En la próxima versión preliminar.** Abre el menú de tres puntos de Steam, Playnite o una aplicación personalizada y elige **Usar como iniciador predeterminado**. WakeOn, el acceso directo 1 Click y `consolemode://start` respetan esta elección. Abrir otra aplicación manualmente conserva tu elección. Si eliminas la aplicación predeterminada, elige otra.
+
+En **Sesión → Al terminar**, activa **Minimizar a la bandeja al terminar la sesión** para volver al escritorio tras una restauración correcta. La opción viene desactivada. Si también falla la restauración del audio, HDR o VRR, el registro de recuperación sigue activo. Revisa los dispositivos y vuelve a abrir Console Mode antes de iniciar otra sesión.
+
 ## API de control local
 
 La instalación principal admite la API original. La instalación paralela solo usa `ConsoleMode2Alpha.Control`. Mientras `start` espera, puedes enviar `status` o `stop` por otra conexión.

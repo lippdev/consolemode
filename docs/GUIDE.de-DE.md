@@ -53,6 +53,10 @@ Mit **Launcher mit schließen** fordert Console Mode beim Beenden der Sitzung da
 
 Wenn Windows die Wiederherstellung der Bildschirme nicht bestätigt, aber ein Hauptbildschirm aktiv ist, prüfe die Anordnung. Console Mode speichert `session-recovery-*.json` neben der ursprünglichen `.ccd`-Sicherung im Datenordner. Du kannst eine neue Sitzung starten, ohne Dateien zu löschen.
 
+**In der nächsten Vorabversion.** Öffne das Dreipunktmenü von Steam, Playnite oder einer eigenen App und wähle **Als Standard-Launcher festlegen**. WakeOn, die Verknüpfung 1 Click und `consolemode://start` verwenden diese Auswahl. Sie bleibt erhalten, wenn du eine andere App manuell öffnest. Wähle nach dem Entfernen der Standard-App eine neue aus.
+
+Aktiviere unter **Sitzung → Beim Beenden** die Option **Nach Sitzungsende in den Infobereich minimieren**, um nach erfolgreicher Wiederherstellung zum Desktop zurückzukehren. Die Option ist standardmäßig aus. Wenn auch Audio, HDR oder VRR nicht wiederhergestellt werden konnten, bleibt der Wiederherstellungseintrag aktiv. Prüfe die Geräte und öffne Console Mode vor der nächsten Sitzung erneut.
+
 ## Lokale Steuerungs-API
 
 Die Hauptinstallation unterstützt die ursprüngliche API. Die Parallelinstallation nutzt nur `ConsoleMode2Alpha.Control`. Während `start` wartet, kannst du über eine zweite Verbindung `status` oder `stop` senden.

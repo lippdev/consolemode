@@ -65,6 +65,10 @@ The test buttons run real actions without opening a session. **After restoring t
 
 If Windows cannot confirm that your displays were restored but still has an active primary display, check your layout. Console Mode saves the recovery record as `session-recovery-*.json` alongside the original `.ccd` backup in the data folder. You can start a new session without deleting files. The exit action is skipped when restoration fails.
 
+**Coming in the next preview.** Open the three-dot menu for Steam, Playnite or a custom app and choose **Set as default launcher**. WakeOn, the 1 Click shortcut and `consolemode://start` use this selection. Opening another card manually keeps the default. If you remove the default app, choose a new one.
+
+Under **Session → When ending**, enable **Minimize to tray when the session ends** to return to the desktop after a successful restore. This is off by default. If audio, HDR or VRR also fails to restore, the recovery record stays active. Check your devices and reopen Console Mode before starting another session.
+
 ## Local control API
 
 Since Beta 3, the main installation (`ConsoleMode.exe`) serves the 1.7.1 endpoint. The parallel installation keeps only `ConsoleMode2Alpha.Control`. Allow enough time in the client for projector startup and image confirmation. You can send `status` and `stop` over another connection while `start` is pending.

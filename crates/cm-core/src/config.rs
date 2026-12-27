@@ -82,6 +82,9 @@ impl SessionAutomation {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Config {
+    /// Only set in memory when loading the profile failed. Clones must not bypass the write guard.
+    #[serde(skip)]
+    pub read_only: bool,
     pub custom_apps: Vec<crate::custom_apps::CustomAppEntry>,
     pub custom_app_id: String,
     pub custom_app_path: String,
@@ -139,6 +142,10 @@ pub struct Config {
     /// Alpha shell preferences never inherit 1.7 startup integration.
     pub start_with_windows: bool,
     pub start_in_tray: bool,
+    /// Hide after a clean restore only. Independent of startup and the legacy minimize setting.
+    pub tray_after_session: bool,
+    pub confirm_every_session: bool,
+    pub show_item_art: bool,
     pub protocol_registered: bool,
     /// Request Windows' gamepad experience when Console Mode opens normally.
     pub gaming_home_on_open: bool,
@@ -188,6 +195,7 @@ impl Default for Config {
     /// The 1.7 defaults for the fields both share (Models.cs AppConfig).
     fn default() -> Self {
         Self {
+            read_only: false,
             version: VERSION,
             custom_apps: Vec::new(), custom_app_id: String::new(), custom_app_path: String::new(),
             custom_app_arguments: String::new(), custom_app_watch_process: String::new(),
@@ -225,6 +233,9 @@ impl Default for Config {
             auto_start_on_controller: false,
             start_with_windows: false,
             start_in_tray: false,
+            tray_after_session: false,
+            confirm_every_session: false,
+            show_item_art: true,
             protocol_registered: false,
             gaming_home_on_open: false,
             welcome_background: "aurora".into(),
@@ -300,54 +311,79 @@ pub enum Loaded {
     /// 2.0's file didn't parse. It was set aside as `config.bad-<n>.json` and the defaults used.
     /// The session must not start on guesses: see [`Config::is_session_ready`].
     Broken(String),
+    /// The existing profile could not be read or backed up. Never replace it with defaults.
+    Unavailable(String),
 }
 
 pub fn load(paths: &Paths) -> (Config, Loaded) {
+    let unavailable = |error: String| (Config { read_only: true, ..Config::default() }, Loaded::Unavailable(error));
     match fs::read_to_string(&paths.config) {
-        Ok(text) => match Config::from_json(&text) {
+        Ok(text) => return match Config::from_json(&text) {
             Ok(c) => (c, Loaded::Own),
             Err(e) => {
-                let _ = set_aside(&paths.config);
-                (Config::default(), Loaded::Broken(e.to_string()))
-            }
-        },
-        Err(_) => {
-            if let Some(legacy) = &paths.legacy_config {
-                if let Ok(text) = fs::read_to_string(legacy) {
-                    if let Ok(mut c) = Config::from_json(&text) {
-                        c.imported_from = "1.7".into();
-                        // 1.7 v0/v1 files hold \\.\DISPLAYn names; those still work as fallbacks
-                        c.version = VERSION;
-                        let _ = save(paths, &c);
-                        return (c, Loaded::Imported);
-                    }
+                // Never leave a gap where the next startup could import and run a stale 1.x setup.
+                let defaults = Config::default();
+                match back_up_invalid(&paths.config, &text).and_then(|_| save(paths, &defaults)) {
+                    Ok(()) => (defaults, Loaded::Broken(e.to_string())),
+                    Err(error) => unavailable(format!("backup: {error}")),
                 }
             }
-            (Config::default(), Loaded::New)
-        }
+        },
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return unavailable(e.to_string()),
+    }
+
+    // Only a missing 2.0 file permits an import. A sharing violation is not a first run.
+    let Some(legacy) = &paths.legacy_config else { return (Config::default(), Loaded::New) };
+    let text = match fs::read_to_string(legacy) {
+        Ok(text) => text,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return (Config::default(), Loaded::New),
+        Err(e) => return unavailable(format!("1.7: {e}")),
+    };
+    let mut c = match Config::from_json(&text) {
+        Ok(c) => c,
+        Err(e) => return unavailable(format!("1.7: {e}")),
+    };
+    c.imported_from = "1.7".into();
+    c.version = VERSION;
+    match save(paths, &c) {
+        Ok(()) => (c, Loaded::Imported),
+        Err(e) => unavailable(format!("importação: {e}")),
     }
 }
 
 /// Writes atomically: a temp file next to it, then a rename, so a crash never leaves half a file.
 pub fn save(paths: &Paths, config: &Config) -> io::Result<()> {
+    if config.read_only {
+        return Err(io::Error::new(io::ErrorKind::PermissionDenied, "perfil em modo somente leitura"));
+    }
     fs::create_dir_all(&paths.data_dir)?;
     let tmp = paths.config.with_extension("json.tmp");
     fs::write(&tmp, config.to_json())?;
     fs::rename(&tmp, &paths.config)
 }
 
-fn set_aside(path: &Path) -> io::Result<PathBuf> {
+fn back_up_invalid(path: &Path, text: &str) -> io::Result<PathBuf> {
+    use std::io::Write;
     let dir = path.parent().unwrap_or(Path::new("."));
-    let n = (1..1000).find(|n| !dir.join(format!("config.bad-{n}.json")).exists()).unwrap_or(999);
-    let to = dir.join(format!("config.bad-{n}.json"));
-    fs::rename(path, &to)?;
-    Ok(to)
+    for n in 1..=999 {
+        let to = dir.join(format!("config.bad-{n}.json"));
+        let mut backup = match fs::File::create_new(&to) {
+            Ok(file) => file,
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        };
+        backup.write_all(text.as_bytes())?;
+        backup.sync_all()?;
+        return Ok(to);
+    }
+    Err(io::Error::new(io::ErrorKind::AlreadyExists, "sem nome livre para o backup"))
 }
 
 impl Config {
     /// A session may only start from a config that names its game screen. Defaults guessing the
     /// screen once turned a TV on and switched off the only screen in use (1.7, 2026-10-29).
-    pub fn is_session_ready(&self) -> bool { !self.focus_monitor.trim().is_empty() }
+    pub fn is_session_ready(&self) -> bool { !self.read_only && !self.focus_monitor.trim().is_empty() }
 }
 
 #[cfg(test)]
@@ -466,17 +502,58 @@ mod tests {
     }
 
     #[test]
+    fn unreadable_profile_never_imports_or_overwrites_on_autosave() {
+        let root = temp_dir("unreadable");
+        let paths = Paths::new(&root);
+        fs::create_dir_all(&paths.data_dir).unwrap();
+        fs::create_dir_all(root.join("ConsoleMode")).unwrap();
+        fs::write(paths.legacy_config.as_ref().unwrap(), V17).unwrap();
+        fs::write(&paths.config, [0xff, 0xfe]).unwrap();
+        let (mut c, how) = load(&paths);
+        assert!(matches!(how, Loaded::Unavailable(_)));
+        assert!(c.imported_from.is_empty());
+        c.focus_monitor = "TV".into();
+        assert!(!c.is_session_ready());
+        assert!(save(&paths, &c.clone()).is_err());
+        assert_eq!(fs::read(&paths.config).unwrap(), [0xff, 0xfe]);
+        fs::write(&paths.config, V17).unwrap();
+        let (c, how) = load(&paths);
+        assert_eq!(how, Loaded::Own);
+        assert!(!c.read_only);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn failed_import_does_not_create_an_empty_profile() {
+        let root = temp_dir("bad-legacy");
+        let paths = Paths::new(&root);
+        fs::create_dir_all(root.join("ConsoleMode")).unwrap();
+        fs::write(paths.legacy_config.as_ref().unwrap(), "{").unwrap();
+        let (c, how) = load(&paths);
+        assert!(matches!(how, Loaded::Unavailable(_)));
+        assert!(save(&paths, &c).is_err());
+        assert!(!paths.config.exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn broken_file_is_set_aside_and_blocks_sessions() {
         let root = temp_dir("broken");
         let paths = Paths::new(&root);
         fs::create_dir_all(&paths.data_dir).unwrap();
+        fs::write(paths.data_dir.join("config.bad-1.json"), "original").unwrap();
         // the 2026-10-29 incident: a bad escape in a monitor id
         fs::write(&paths.config, r#"{"focusMonitor": "MONITOR\SMKD1CE"}"#).unwrap();
         let (c, how) = load(&paths);
         assert!(matches!(how, Loaded::Broken(_)));
         assert!(!c.is_session_ready());
-        assert!(paths.data_dir.join("config.bad-1.json").exists());
-        assert!(!paths.config.exists());
+        assert_eq!(fs::read_to_string(paths.data_dir.join("config.bad-1.json")).unwrap(), "original");
+        assert_eq!(fs::read_to_string(paths.data_dir.join("config.bad-2.json")).unwrap(), r#"{"focusMonitor": "MONITOR\SMKD1CE"}"#);
+        fs::create_dir_all(root.join("ConsoleMode")).unwrap();
+        fs::write(paths.legacy_config.as_ref().unwrap(), V17).unwrap();
+        let (next, source) = load(&paths);
+        assert_eq!(source, Loaded::Own);
+        assert!(!next.is_session_ready());
         let _ = fs::remove_dir_all(&root);
     }
 

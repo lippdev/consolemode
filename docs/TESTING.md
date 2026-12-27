@@ -6,6 +6,29 @@ Como testar em build de desenvolvimento: `dotnet build src/ConsoleMode -c Debug 
 
 > **Desde a 1.7.0 o app só tem a interface Console.** Itens antigos deste roteiro que falam da interface Desktop, de "Ajustes" ou do "modo PC" valem para a aba **Sistema** (ou não se aplicam mais, como o botão "Modo desktop" e a opção Interface). O roteiro da interface única e do tour está em "Interface única e tour guiado", no fim.
 
+## 2.0 — Candidata para Windows x64
+
+Use um PC de validação ou uma VM descartável para instalação, atualização e falhas de arquivo. Para tela, áudio e controle, use hardware dedicado. As instruções de build C# acima se referem à 1.x. Registre versão, SHA, hash do instalador, Windows e resultado de cada tentativa.
+
+### Instalação e atualização
+
+- [ ] Confirmar a 1.7.1 instalada com pré-lançamentos desligados e ligados. A primeira ignora a prévia. Na segunda, aceitar a atualização e conferir uma única entrada principal em Aplicativos, atalhos, idioma, inicialização, protocolo e cópia do perfil legado intacta. Na edição portátil, conferir o caminho manual.
+- [ ] Com a Beta 4 principal, atualizar para a próxima prévia. Em ambiente controlado com feed de teste, oferecer a estável, reiniciar e conferir nome, canal e primeira abertura. Na estável, uma beta posterior deve ser ignorada. Na instalação paralela, o pacote principal nunca deve ser oferecido automaticamente.
+- [ ] Conferir recusa de hash incorreto, arquivo de outra tag e instalador retirado. Depois de uma falha, outra tentativa deve atualizar a oferta. Iniciar uma sessão por atalho durante o download e conferir que o instalador não abre e que o app continua responsável pela restauração.
+- [ ] Repetir a instalação com perfil existente e campos desconhecidos. Reverter para a 1.7.1 e conferir o perfil original. Numa máquina com registro antigo da Home do modo Xbox, conferir a orientação de remoção sem reativar a FSE.
+
+### Preferências, comandos e recuperação
+
+- [ ] Com a janela fechada e aberta, testar o atalho 1 Click, `consolemode://start` e WakeOn com Playnite como padrão e Steam em foco. Repetir com app próprio. Um segundo `start` não deve roubar foco, abrir menu ou repetir uma ação. `consolemode2alpha://start` continua usando o cartão focado. Remover o app padrão e conferir que outro executável não inicia sozinho. (#242)
+- [ ] Alternar **Sessão → Ao encerrar → Minimizar para a bandeja ao encerrar**. Encerrar pelo controle, pelo fechamento do iniciador e pelo WakeOn. Conferir retorno à bandeja só após sucesso, reabertura pelo ícone e pelo atalho e ausência de janela em primeiro plano. Simular falha de restauração, de ação e de criação da bandeja. O aviso deve ficar acessível. (#242)
+- [ ] Provocar falha simultânea de tela e áudio em perfil isolado. Conferir que `session.json` mantém as pendências e que a reabertura não repete ações já executadas. Repetir com HDR ou VRR. Conferir o arquivamento quando só a tela continua pendente e a principal está ativa.
+- [ ] Simular falha do Explorer ao mostrar os ícones e falha do RTSS ao devolver o limite. Se só essas etapas falharem, conferir o aviso específico e o estado anterior em `session-recovery-*.json`. Com telas restauradas, a ação de saída deve ocorrer uma única vez. Verificar que uma abertura com `--tray` exibe o aviso de recuperação quando a janela aparecer.
+- [ ] Testar **Confirmar a imagem em toda sessão** desligado e ligado. Trocar tela e modo. Recusar, deixar expirar, responder depois do prazo e aceitar um modo alternativo escolhido pelo Windows. A próxima sessão deve pedir confirmação novamente. Confirmar no prazo e verificar persistência. Nenhuma abertura, notificação de atualização ou edição deve interceptar a confirmação.
+- [ ] Em perfil descartável, colocar um `config.json` ilegível com um arquivo legado válido. Reabrir sem substituir ou reimportar o perfil. Restaurar a leitura e conferir os valores. Testar JSON inválido com backup anterior e, separadamente, permissão de gravação negada. Um erro de gravação precisa ser visível.
+- [ ] Reiniciar após escolher o fundo do Início. Editar apenas HDR de um jogo com 3440 × 1440 a 165 Hz e 97 FPS. Conferir os valores importados, inclusive depois de reiniciar. Ao fechar um jogo aberto diretamente, verificar retorno ao limite da sessão no RTSS, inclusive com limite personalizado de 117 FPS.
+- [ ] Usar um log de teste de mais de 512 KiB com acentos e texto em russo. Conferir a rotação sem fechamento, o relatório sem URL de webhook e o aviso correto quando o arquivo não puder ser salvo.
+- [ ] Validar Steam, Playnite e aplicativo próprio com controle Xbox e DualSense, mouse silencioso, menu de janelas, atalhos, abertura do menu de três pontos, licenças, telas pequenas e textos longos nos seis idiomas. Verificar também a TV inativa da #240 e o roteiro da #242 abaixo.
+
 ## 2.0 Beta 4 — Recuperação, Playnite e projetores com EDID em espera (#242)
 
 - [ ] Com um perfil de teste, desligar uma das telas durante a restauração para provocar uma falha. Se houver uma tela principal ativa, conferir o aviso, o arquivo `session-recovery-*.json` e o backup `.ccd` original. O comando `stop` deve indicar a falha. A ação de desligar o projetor não deve executar nessa saída nem ao reabrir o aplicativo.

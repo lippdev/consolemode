@@ -1,40 +1,32 @@
-# Console Mode 2.0 Beta para Windows x64
+# Entrega do Console Mode 2 para Windows x64
+
+Consulte [a avaliação de prontidão](PRONTIDAO.md) antes de escolher uma versão para publicar.
 
 ## Atualizações
 
-O instalador principal **ConsoleMode-Setup-x64.exe** usa o AppId, a pasta e o nome do executável da 1.7.1. Quem habilitou pré-lançamentos pode aceitar a beta em **Atualizar agora**. O GitHub precisa fornecer o digest SHA-256. A edição portátil abre a página da versão para download manual.
+| Instalação atual | Caminho para a 2.0 |
+| --- | --- |
+| 1.7.1 instalada, com pré-lançamentos | O botão de atualização oferece Beta ou RC de número maior. A tag da 1.7.1 exclui Alpha. |
+| 1.7.1 instalada, sem pré-lançamentos | Aguarda uma versão estável. A 2.0 estável pode substituir a 1.7.1 diretamente. |
+| 1.7.1 portátil | Sem um executável portátil correspondente, o aviso abre a página da versão. A instalação da 2.0 e a migração dos dados portáteis são manuais. |
+| Beta 4 ou anterior, instalação principal | Só encontra pré-lançamentos. Precisa de uma última prévia com o novo atualizador ou da instalação manual da estável. |
+| Próxima prévia, instalação principal | Prefere uma estável 2.x mais nova. Sem uma estável elegível, aceita Beta ou RC superior. |
+| 2.0 estável instalada | Recebe somente estáveis 2.x mais novas. |
+| Instalação paralela com `ConsoleMode2.exe` | Só procura o instalador paralelo. A passagem ao instalador principal é manual e pode substituir a 1.x instalada. |
 
-O instalador **ConsoleMode2Alpha-Setup-x64.exe** atualiza a instalação separada da Alpha 2, mantendo a 1.x. Os dois instaladores usam o mesmo binário Rust e cada um precisa do arquivo de mesmo nome com o sufixo .sha256.
+**Preserve um caminho para a Beta 4.** Mantenha pública a última prévia compatível mesmo depois da publicação da estável. Se virar rascunho, clientes antigos que consultam apenas pré-lançamentos perdem a etapa intermediária. O app lê as 30 versões mais recentes. Mantenha instruções para instalação manual nas notas da versão.
 
-A 2.0 usa o perfil existente em %LOCALAPPDATA%\ConsoleMode2. Se ainda não existir, importa uma cópia do perfil instalado da 1.x. A desinstalação mantém os perfis. Para voltar, desinstale a beta e reinstale a 1.7.1. Alterações feitas na beta ficam no perfil da 2.0.
+A instalação principal preserva AppId, pasta, executável `ConsoleMode.exe`, protocolo e integração com a inicialização da 1.7.1. O perfil existente de `%LOCALAPPDATA%\ConsoleMode2` tem prioridade. Só a ausência de `config.json` permite importar uma cópia de `%LOCALAPPDATA%\ConsoleMode\config.json`. Para voltar, encerre a sessão, guarde os dois perfis, desinstale a 2.0 e reinstale a 1.7.1. Mudanças feitas na 2.0 ficam no perfil dela. Reconfira a inicialização, os atalhos e o protocolo depois da reinstalação.
 
-O código está em `crates/cm-core/src/update.rs` (regras, testadas) e `crates/cm-platform/src/update.rs`
-(rede e disco). O app olha as releases de `lippdev/consolemode` e só considera uma release que tenha
-**tudo** isto:
+## Arquivos e integridade
 
-| Regra | Valor |
-|-------|-------|
-| Tag | `v2.X.Y-alpha.N` (também aceita `-beta.N`, `-rc.N`): sempre `v` + semver, **major 2** e com sufixo de pré-lançamento |
-| Pré-lançamento | a release precisa estar marcada como **pre-release** e não pode ser rascunho |
-| Instalador | O da instalação em uso, conforme os nomes acima |
-| Checksum | O arquivo .sha256 correspondente |
-| Origem | os dois assets vêm de `https://github.com/lippdev/consolemode/releases/download/...` |
+- Distribua apenas **ConsoleMode-Setup-x64.exe** e **ConsoleMode-Setup-x64.exe.sha256**. O instalador paralelo continua disponível para o ensaio de atualização da Alpha 2 no CI.
+- Use a tag canônica `v` seguida da versão do workspace, sem metadados de build. Para uma prévia, use `v2.0.0-beta.N` ou `v2.0.0-rc.N` e marque *Pre-release*. Para a estável, use `v2.0.0` e desmarque a opção.
+- Os dois arquivos devem pertencer à mesma tag de `lippdev/consolemode`. O checksum contém `<64 dígitos hexadecimais>  ConsoleMode-Setup-x64.exe`. Calcule-o depois de qualquer assinatura do executável. Confira também o digest SHA-256 do GitHub, obrigatório para o botão da 1.7.1.
+- A verificação ao iniciar respeita `checkUpdates`. A instalação depende de ação do usuário. O app confere o hash, verifica de novo se há sessão ativa e chama o instalador com `/SILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS`.
+- As regras estão em [cm-core](../../crates/cm-core/src/update.rs) e [cm-platform](../../crates/cm-platform/src/update.rs). Confira também o [atualizador efetivamente distribuído na 1.7.1](https://github.com/lippdev/consolemode/blob/v1.7.1/src/ConsoleMode/Services/UpdateChannel.cs).
 
-- Tags `v1.*` (e qualquer outra que não seja `v2.*`) **nunca** são consideradas: a 2.0 não oferece a 1.7.
-- A versão em execução (`CARGO_PKG_VERSION`) é comparada por semver com a tag: só uma versão maior é oferecida
-  (`2.0.0-alpha.1` < `2.0.0-alpha.10` < `2.0.0-beta.1`).
-- O arquivo `.sha256` tem o formato do `sha256sum`: `<64 hex>  ConsoleMode2Alpha-Setup-x64.exe`. Se o GitHub
-  também publicar o `digest` (`sha256:...`) do asset, os dois precisam ser iguais; qualquer divergência
-  recusa a atualização.
-- O instalador só roda depois que o SHA-256 do arquivo baixado confere. Se não conferir, o arquivo é apagado
-  e nada é instalado. Roda com `/SILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS` e o app sai
-  em seguida; o instalador reabre o app no fim (instalação silenciosa).
-- A rede só é usada quando o usuário aperta **Sistema › Atualizações › Procurar atualização** (e de novo
-  para instalar) ou na verificação silenciosa ao abrir o app, se **Procurar atualizações ao abrir** estiver
-  ligado (config `checkUpdates`). Se não achar nada, o app não mostra nada.
-- A arquitetura está no nome (`x64`). Quando houver ARM64, vira outro par de assets com `arm64`.
-
-## Gerar os arquivos (no PC do dono)
+## Gerar os arquivos em ambiente de validação
 
 A FSE continua desativada. O pacote inclui o ativador para instalações anteriores.
 
@@ -44,11 +36,11 @@ Precisa de Rust, CMake (o do Visual Studio serve; o script acha sozinho) e, para
 o [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`winget install JRSoftware.InnoSetup`).
 
 ```powershell
-.\build\Publish-ConsoleMode2.ps1             # exe + instalador + .sha256
-.\build\Publish-ConsoleMode2.ps1 -Target Exe # só o exe
+.\build\Publish-ConsoleMode2.ps1 -Target Installer -PrimaryOnly -OutputDirectory .\dist\v2\candidata
+.\build\Publish-ConsoleMode2.ps1 -Target Exe
 ```
 
-O script gera os dois instaladores e seus arquivos SHA-256 em dist\v2. A versão vem do Cargo.toml da raiz.
+Use uma pasta de saída nova por candidata. `-PrimaryOnly` evita gerar o pacote paralelo e preserva arquivos antigos que já estejam na pasta. A versão vem de `Cargo.toml`. Confira também `Cargo.lock`, pois o empacotador usa `--locked`.
 
 ### Ícone
 
@@ -60,14 +52,10 @@ para um `.ico` com 16, 24, 32, 48, 64, 128 e 256 px (Pillow: `Image.open(png).sa
 `docs/v2/THIRD_PARTY_NOTICES.md` tem uma tabela gerada do `cargo metadata`. Depois de mudar dependências:
 `.\build\Generate-Notices2.ps1` (e `-Check` para só conferir; o Publish já confere).
 
-## Guardar uma beta como rascunho
+## Preparar o rascunho
 
-1. Em um checkout limpo do commit testado pelo workflow **Console Mode 2 Beta Build**, execute `.\build\Publish-ConsoleMode2.ps1 -Target Installer`. Guarde o SHA do commit junto ao checksum do instalador.
-2. Instale o Setup em um PC de teste e siga o checklist de entrega em [../TESTING.md](../TESTING.md).
-3. Em **Releases**, crie um rascunho apontando para o SHA exato do commit da build e use como tag proposta
-   a versão do `Cargo.toml` com prefixo `v` (por exemplo, `v2.0.0-beta.1`). Marque a opção de pré-lançamento.
-4. Anexe os dois instaladores e os dois arquivos .sha256 e salve com
-   **Save draft**. O rascunho é visível para quem tem acesso de escrita e fica fora dos atualizadores públicos.
-
-Para consultar o que o atualizador oferece atualmente, rode
-`cargo run -p cm-platform --example update_check [versão]`.
+1. Confira o SHA da revisão aprovada em **Console Mode 2 Beta Build** e gere o pacote num checkout limpo desse commit. O workflow da 2.0 valida a instalação em Windows e não publica binários no repositório público.
+2. Confira o instalador que será distribuído, seu hash e o [roteiro manual](../TESTING.md). Registre o SHA da fonte e o hash final. A build do runner e a build preparada para distribuição podem ser arquivos distintos.
+3. Prepare um rascunho do GitHub Releases apontando para o commit exato. Confira a versão, o indicador de pré-lançamento e os dois arquivos principais. Evite criar uma tag avulsa. O workflow `release.yml` de tags `v*` pertence ao produto C# e pode gerar o instalador errado.
+4. Antes da estável, confira o fluxo de WinGet em `main`, a assinatura, os links dos seis READMEs e o plano de reversão. Publicar uma estável pode acionar o envio ao WinGet. A autorização para publicar é uma decisão separada.
+5. Depois de uma publicação autorizada, confirme pelo feed público e pelo instalador real as rotas da tabela. Atualize os links de download antes de retirar uma versão antiga. Preserve a última prévia com a transição para a estável.

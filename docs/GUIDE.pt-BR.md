@@ -65,6 +65,10 @@ Os botões de teste executam as ações de verdade, sem abrir uma sessão. **Ap�
 
 Se o Windows não confirmar a restauração das telas, mas ainda houver uma tela principal ativa, confira a disposição dos monitores. O Console Mode guarda o registro como `session-recovery-*.json` ao lado do backup `.ccd` original na pasta de dados. Você pode iniciar outra sessão sem apagar arquivos. A ação de saída é ignorada quando a restauração falha.
 
+**Em preparação para a próxima prévia.** No menu de três pontos de Steam, Playnite ou um app próprio, escolha **Usar como iniciador padrão**. O WakeOn, o atalho 1 Click e `consolemode://start` usam essa escolha. Abrir outro cartão manualmente mantém o padrão. Se remover o app padrão, escolha um novo.
+
+Em **Sessão → Ao encerrar**, ative **Minimizar para a bandeja ao encerrar** para voltar à área de trabalho após uma restauração bem-sucedida. A opção começa desligada. Se também houver falha de áudio, HDR ou VRR, o app mantém o registro de recuperação ativo. Verifique os dispositivos e reabra o Console Mode antes de iniciar outra sessão.
+
 ## API de controle local
 
 Desde a Beta 3, a instalação principal (`ConsoleMode.exe`) atende o canal da 1.7.1. A instalação paralela mantém apenas `ConsoleMode2Alpha.Control`. Ao usar uma espera longa, ajuste o tempo limite do cliente para incluir a partida do projetor e a confirmação da imagem. É possível enviar `status` e `stop` por outra conexão enquanto `start` aguarda.

@@ -1,7 +1,6 @@
 //! Which settings rows are saved, and where in the config they live.
 //!
-//! Rows are matched by title (titles are unique). Rows not listed here are not saved yet:
-//! the screens, modes and audio outputs of Sessão come from the PC in the next step.
+//! Rows are matched by title. Hardware handles the current screens, modes and audio outputs.
 
 use cm_core::config::{Config, DisplayMode, GameProfile};
 
@@ -20,6 +19,9 @@ pub fn load(sections: &mut [Section], c: &Config) {
             (pads::SPEED_ROW, Value::Choice(o, i)) => *i = pick(o, pads::speed_label(c.pointer_speed())),
             ("Iniciar com o Windows", Value::Toggle(on)) => *on = c.start_with_windows,
             ("Começar na bandeja", Value::Toggle(on)) => *on = c.start_in_tray,
+            ("Minimizar para a bandeja ao encerrar", Value::Toggle(on)) => *on = c.tray_after_session,
+            ("Confirmar a imagem em toda sessão", Value::Toggle(on)) => *on = c.confirm_every_session,
+            ("Fundo da Início", Value::Choice(_, i)) => *i = usize::from(!c.show_item_art),
             ("Registrar links consolemode2alpha", Value::Toggle(on)) => *on = c.protocol_registered,
             (ON_OPEN, Value::Toggle(on)) => *on = c.gaming_home_on_open,
             ("HDR", Value::Toggle(on)) => *on = c.hdr_enable,
@@ -35,7 +37,7 @@ pub fn load(sections: &mut [Section], c: &Config) {
             (INTRO_SOUND_ROW, Value::Toggle(on)) => *on = c.intro_sound,
             (INTRO_STYLE_ROW, Value::Choice(o, i)) => *i = pick(o, intro_label(cm_core::boot_intro::picker_value(c.intro_animation, c.intro_style.as_deref()))),
             (CHECK_AT_START, Value::Toggle(on)) => *on = c.check_updates,
-            ("Limite de FPS", Value::Choice(o, i)) => *i = pick(o, &if c.fps_limit == 0 { "Sem limite".to_string() } else { c.fps_limit.to_string() }),
+            ("Limite de FPS", Value::Choice(o, i)) => *i = if c.fps_limit == 0 { pick(o, "Sem limite") } else { select_saved(o, &c.fps_limit.to_string()) },
             ("Layout dos botões", Value::Choice(o, i)) => *i = pick(o, match c.controller_layout.as_str() { "playstation" => "PlayStation", "xbox" => "Xbox", _ => "Automático" }),
             ("Fundo de boas-vindas", Value::Choice(o, i)) => *i = pick(o, match c.welcome_background.as_str() {
                 "theme" => "Só a cor do tema", "midnight" => "Meia-noite", _ => "Aurora verde",
@@ -67,6 +69,9 @@ pub fn store(title: &str, value: &Value, c: &mut Config) -> bool {
         (pads::SPEED_ROW, Value::Choice(o, i)) => c.controller_mouse_speed = pads::speed_of_label(o[*i]).key().into(),
         ("Iniciar com o Windows", Value::Toggle(on)) => c.start_with_windows = *on,
         ("Começar na bandeja", Value::Toggle(on)) => c.start_in_tray = *on,
+        ("Minimizar para a bandeja ao encerrar", Value::Toggle(on)) => c.tray_after_session = *on,
+        ("Confirmar a imagem em toda sessão", Value::Toggle(on)) => c.confirm_every_session = *on,
+        ("Fundo da Início", Value::Choice(_, i)) => c.show_item_art = *i == 0,
         ("Registrar links consolemode2alpha", Value::Toggle(on)) => c.protocol_registered = *on,
         (ON_OPEN, Value::Toggle(on)) => c.gaming_home_on_open = *on,
         ("HDR", Value::Toggle(on)) => c.hdr_enable = *on,
@@ -119,29 +124,39 @@ fn language_code(label: &str) -> &'static str { crate::i18n::LANGUAGES.iter().fi
 
 // ── the card menu's "Ao abrir este jogo" (1.7 GameProfile) ──
 
-const RESOLUTIONS: [(&str, u32, u32); 3] = [("3840 × 2160", 3840, 2160), ("2560 × 1440", 2560, 1440), ("1920 × 1080", 1920, 1080)];
+/// Keep non-preset values from imported profiles visible and selectable.
+fn select_saved(options: &mut Vec<&'static str>, label: &str) -> usize {
+    if let Some(i) = options.iter().position(|s| *s == label) { return i; }
+    options.push(crate::settings::intern(label));
+    options.len() - 1
+}
 
 /// The four values of the card menu from a game's profile.
 pub fn game_values(p: Option<&GameProfile>, defaults: &mut [Value]) {
     let Some(p) = p else { return };
     if let Value::Choice(o, i) = &mut defaults[0] { *i = pick(o, match p.hdr { Some(true) => "Ligado", Some(false) => "Desligado", None => "Igual à sessão" }); }
     if let Value::Choice(o, i) = &mut defaults[1] {
-        let label = p.mode.as_ref().and_then(|m| RESOLUTIONS.iter().find(|r| r.1 == m.width && r.2 == m.height)).map(|r| r.0).unwrap_or("Igual à sessão");
-        *i = pick(o, label);
+        *i = p.mode.as_ref().map_or(0, |m| select_saved(o, &format!("{} × {}", m.width, m.height)));
     }
     if let Value::Choice(o, i) = &mut defaults[2] {
-        *i = match p.fps_limit { None => 0, Some(0) => pick(o, "Sem limite"), Some(n) => pick(o, &n.to_string()) };
+        *i = match p.fps_limit { None => 0, Some(0) => pick(o, "Sem limite"), Some(n) => select_saved(o, &n.to_string()) };
     }
     if let Value::Choice(o, i) = &mut defaults[3] { *i = pick(o, if p.direct_launch == Some(false) { "Desligado" } else { "Ligado" }); }
 }
 
-/// Writes the four card-menu values into the game's profile.
-pub fn store_game(values: &[Value], p: &mut GameProfile) {
-    let label = |k: usize| values[k].text().unwrap_or("");
-    p.hdr = match label(0) { "Ligado" => Some(true), "Desligado" => Some(false), _ => None };
-    p.mode = RESOLUTIONS.iter().find(|r| r.0 == label(1)).map(|r| DisplayMode { width: r.1, height: r.2, frequency: p.mode.as_ref().map(|m| m.frequency).unwrap_or(0) });
-    p.fps_limit = match label(2) { "Igual à sessão" => None, "Sem limite" => Some(0), n => n.parse().ok() };
-    p.direct_launch = if label(3) == "Desligado" { Some(false) } else { None };
+/// Only the edited row can replace a setting. A profile imported from 1.7 can have
+/// an ultrawide mode, refresh rate or FPS limit outside the card's presets.
+pub fn store_game_option(index: usize, value: &Value, p: &mut GameProfile) {
+    let Some(label) = value.text() else { return };
+    match index {
+        0 => p.hdr = match label { "Ligado" => Some(true), "Desligado" => Some(false), _ => None },
+        1 => p.mode = crate::hardware::parse_res(label).map(|(width, height)| DisplayMode {
+            width, height, frequency: p.mode.as_ref().map(|m| m.frequency).unwrap_or(0),
+        }),
+        2 => p.fps_limit = match label { "Igual à sessão" => None, "Sem limite" => Some(0), n => n.parse().ok() },
+        3 => p.direct_launch = if label == "Desligado" { Some(false) } else { None },
+        _ => {}
+    }
 }
 
 #[cfg(test)]
@@ -158,6 +173,10 @@ mod tests {
         c.show_steam_games = true;
         c.start_with_windows = true;
         c.start_in_tray = true;
+        assert!(!c.tray_after_session && !c.confirm_every_session && c.show_item_art);
+        c.tray_after_session = true;
+        c.confirm_every_session = true;
+        c.show_item_art = false;
         c.protocol_registered = true;
         c.gaming_home_on_open = true;
         c.check_updates = false;
@@ -175,6 +194,14 @@ mod tests {
         let mut c3 = Config::default();
         for row in ses.iter().flat_map(|s| s.rows.iter()) { store(row.title, &row.value, &mut c3); }
         assert_eq!(c3.fps_limit, 120);
+        c.fps_limit = 117;
+        load(&mut ses, &c);
+        for row in ses.iter().flat_map(|s| s.rows.iter()) { store(row.title, &row.value, &mut c3); }
+        assert_eq!(c3.fps_limit, 117);
+        assert!(!c2.show_item_art && !c2.tray_after_session);
+        assert!(c3.tray_after_session && c3.confirm_every_session && !c3.start_in_tray);
+        let saved = Config::from_json(&c3.to_json()).unwrap();
+        assert!(saved.tray_after_session && saved.confirm_every_session);
     }
 
     #[test]
@@ -264,13 +291,29 @@ mod tests {
     }
 
     #[test]
+    fn toggling_hdr_preserves_nonstandard_imported_game_settings() {
+        let mut p = GameProfile {
+            mode: Some(DisplayMode { width: 3440, height: 1440, frequency: 165 }),
+            fps_limit: Some(97), direct_launch: Some(true), ..Default::default()
+        };
+        let original = p.clone();
+        let mut v = game_defaults();
+        game_values(Some(&p), &mut v);
+        assert_eq!(v[1].text(), Some("3440 × 1440"));
+        assert_eq!(v[2].text(), Some("97"));
+        v[0].activate();
+        store_game_option(0, &v[0], &mut p);
+        assert_eq!(p, GameProfile { hdr: Some(true), ..original });
+    }
+
+    #[test]
     fn game_profile_round_trip() {
         let mut v = game_defaults();
         v[0].activate(); // HDR → Ligado
         v[2].activate(); v[2].activate(); // FPS → 60
         v[3].activate(); // direct → Desligado
         let mut p = GameProfile::default();
-        store_game(&v, &mut p);
+        for (i, value) in v.iter().enumerate() { store_game_option(i, value, &mut p); }
         assert_eq!((p.hdr, p.fps_limit, p.direct_launch), (Some(true), Some(60), Some(false)));
         let mut back = game_defaults();
         game_values(Some(&p), &mut back);

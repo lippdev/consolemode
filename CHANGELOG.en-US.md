@@ -4,6 +4,11 @@ English (US) release notes, mirroring CHANGELOG.md (Brazilian Portuguese). Befor
 
 ## [Unreleased]
 
+- The next 2.0 preview can offer the stable release. The app checks that the installer and its SHA-256 belong to the same release and defers installation if a session starts during the download.
+- Unreadable profiles are protected against overwrites. Editing one game option preserves other imported settings. Log rotation now handles multibyte characters, and diagnostic reports hide URLs.
+- The Home background preference now works. You can require picture confirmation every session. Confirmation is remembered only when you reply in time and the requested mode is active. We removed inactive vibration and scaling controls and clarified that the previous audio output is restored.
+- Choose the default launcher for WakeOn, the 1 Click shortcut and `consolemode://start` in the launcher menu. Optionally return to the tray after a successful restore. If display restoration fails alongside audio, HDR or VRR, unfinished steps remain available for recovery. If the FPS limit or desktop icon visibility cannot be restored, the app keeps a backup and shows a warning. (#242)
+
 - In 2.0 Beta 4, an incomplete display restore no longer blocks new sessions when a primary display is active. Console Mode keeps the backup, retries the selected display mode within the projector timeout, and honors “Close the launcher too” for Playnite windows it opened. (#242)
 
 - In 2.0 Beta 3, System → TV → Automation can trigger webhooks or local files at session start and after desktop restoration. The app can wait up to 120 seconds for the display. The main installation accepts 1.7.1 local commands again, including those from WakeOn. (#242)

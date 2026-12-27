@@ -89,7 +89,7 @@ pub struct Setup { pub version: String, pub url: String, pub name: String, pub d
 
 /// GitHub's `sha256:<64 hex>` digest of an asset.
 pub fn is_valid_sha256_digest(digest: &str) -> bool {
-    digest.len() == 71 && digest[..7].eq_ignore_ascii_case("sha256:") && digest[7..].bytes().all(|b| b.is_ascii_hexdigit())
+    digest.len() == 71 && digest.as_bytes()[..7].eq_ignore_ascii_case(b"sha256:") && digest[7..].bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 /// The expected hash of a digest, lowercase hex.
@@ -324,6 +324,7 @@ mod tests {
         assert!(!is_valid_sha256_digest(&format!("sha256:{}", "0".repeat(63))));
         assert!(!is_valid_sha256_digest(&format!("sha512:{}", "0".repeat(64))));
         assert!(!is_valid_sha256_digest(""));
+        assert!(!is_valid_sha256_digest(&format!("sha256é{}", "0".repeat(63))));
     }
 
     #[test]

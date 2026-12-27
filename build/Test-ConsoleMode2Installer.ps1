@@ -109,7 +109,12 @@ while (-not (Select-String -LiteralPath $log -Pattern 'window opened at' -Quiet)
     if ((Get-Date) -gt $deadline) { throw 'Beta failed to open after replacing 1.7.1' }
     Start-Sleep -Milliseconds 500
 }
-$version = (Get-ItemProperty -LiteralPath $stableEntry).DisplayVersion
+$installed = Get-ItemProperty -LiteralPath $stableEntry
+$version = $installed.DisplayVersion
+$expectedProduct = if ($version.Contains('-')) { 'Console Mode 2.0 Beta' } else { 'Console Mode' }
+if ($installed.DisplayName -ne $expectedProduct -or (Get-Item -LiteralPath $stableExe).VersionInfo.ProductName -ne $expectedProduct) {
+    throw "Unexpected product identity for $version"
+}
 while (!(Test-Path $profile) -or (Get-Content $profile -Raw | ConvertFrom-Json).lastRunVersion -ne $version) {
     if ((Get-Date) -gt $deadline) { throw 'Beta welcome timed out' }
     Start-Sleep -Milliseconds 500
@@ -129,7 +134,28 @@ foreach ($link in 'Programs\Console Mode.lnk','Desktop\Console Mode 1 Click.lnk'
 }
 $import = Get-Content $profile -Raw | ConvertFrom-Json
 if ($import.appLanguage -ne 'de-DE' -or $import.importedFrom -ne '1.7' -or !$import.startWithWindows) { throw 'Profile migration failed' }
-if ($current.version -ne $import.lastRunVersion) { throw 'Beta welcome not shown' }
+if ($current.version -ne $import.lastRunVersion) { throw 'Update notice not recorded' }
+if ($import.trayAfterSession -ne $false -or $import.confirmEverySession -ne $false -or $import.showItemArt -ne $true) {
+    throw 'New 2.0 preferences unexpectedly changed migration defaults'
+}
+Stop-TestInstance $stableExe
+
+# Repeat Setup with a pre-existing 2.x profile, deliberately different from the 1.7.1 copy.
+# This checks profile precedence and registration on the disposable runner, not the live GitHub feed.
+Set-Content -LiteralPath $profile -Encoding ASCII -Value '{"appLanguage":"fr-FR","fullscreenMode":"playnite","trayAfterSession":true,"checkUpdates":false,"tourDone":true,"lastRunVersion":"2.0.0-beta.3","unknownCiSetting":123}'
+Clear-Content -LiteralPath $log
+Invoke-Setup $primary @('/SILENT','/SUPPRESSMSGBOXES','/NORESTART','/CLOSEAPPLICATIONS')
+$deadline = (Get-Date).AddSeconds(45)
+do {
+    Start-Sleep -Milliseconds 500
+    if ((Get-Date) -gt $deadline) { throw 'Existing 2.x profile did not reopen after update' }
+    $existing = Get-Content -LiteralPath $profile -Raw | ConvertFrom-Json
+} while ($existing.lastRunVersion -ne $version -or !(Select-String -LiteralPath $log -Pattern 'window opened at' -Quiet))
+if ($existing.appLanguage -ne 'fr-FR' -or $existing.fullscreenMode -ne 'playnite' -or
+    $existing.trayAfterSession -ne $true -or $existing.checkUpdates -ne $false -or $existing.unknownCiSetting -ne 123) {
+    throw 'Existing 2.x preferences were reset or overwritten by 1.x'
+}
+if (Test-Path -LiteralPath $alphaEntry) { throw 'Second installation appeared after the 2.x update' }
 Stop-TestInstance $stableExe
 Invoke-Setup (Join-Path $stableDir 'unins000.exe') $silent
 if ((Test-Path $stableExe) -or (Test-Path $stableEntry)) { throw 'Beta uninstall incomplete' }

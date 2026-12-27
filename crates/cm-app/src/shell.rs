@@ -111,6 +111,7 @@ pub fn attach(
         }
     };
     let tray_ok = tray.is_some();
+    console.update(cx, |c, _| c.tray_available = tray_ok);
     let (request_tx, requests) = mpsc::channel::<Request>();
     let legacy = native::Pipe::legacy(request_tx.clone()).unwrap_or_else(|e| {
         crate::startup_log(&format!("Controle 1.7: {e}"));
@@ -130,7 +131,7 @@ pub fn attach(
             w.on_window_should_close(cx, move |w, cx| {
                 let c = close_console.read(cx);
                 if tray_ok && c.config.start_in_tray {
-                    close_console.update(cx, |c, _| c.app_in_front = c.running.is_none());
+                    close_console.update(cx, |c, _| c.app_in_front = false);
                     native::hide_window(w);
                 } else {
                     let _ = tx.send(Command::Exit);
@@ -142,6 +143,7 @@ pub fn attach(
     let command = control::initial_command(args);
     let hidden = tray_ok && starts_hidden(args, &console.read(cx).config);
     if hidden {
+        console.update(cx, |c, _| c.app_in_front = false);
         window.update(cx, |_, w, _| native::hide_window(w)).ok();
     } else {
         window.update(cx, |_, w, _| native::show_window(w)).ok();
@@ -277,15 +279,17 @@ pub fn attach(
                 }
                 let launcher_owns_home = command == Some(Command::GamingHome)
                     && console.read_with(cx, |c, _| c.running.as_ref().is_some_and(|run| run.use_fse));
-                let duplicate_start = legacy && command == Some(Command::Start) && console.read_with(cx, |c, _| c.running.is_some());
+                // Repeated start requests are idempotent. Only Show/Menu may interrupt the game.
+                let duplicate_start = matches!(command, Some(Command::Start | Command::StartDefault)) && console.read_with(cx, |c, _| c.running.is_some());
                 let needs_front = !duplicate_start && !launcher_owns_home && matches!(
                     command,
-                    Some(Command::Show | Command::GamingHome | Command::Start | Command::Menu)
+                    Some(Command::Show | Command::GamingHome | Command::Start | Command::StartDefault | Command::Menu)
                 );
                 console.update(cx, |c, cx| {
                     match command {
-                        Some(Command::Start) if legacy && !exiting && !duplicate_start => c.start_from_legacy(cx),
-                        Some(Command::Start) if duplicate_start => {}
+                        Some(Command::Start | Command::StartDefault) if duplicate_start || exiting => {}
+                        Some(Command::StartDefault) => c.start_from_default(cx),
+                        Some(Command::Start) if legacy => c.start_from_default(cx),
                         Some(Command::Start) if !exiting => c.start_from_shell(cx),
                         Some(Command::GamingHome) if !exiting && c.running.is_none() => c.start_from_gaming_home(cx),
                         Some(Command::Stop | Command::Exit) => {

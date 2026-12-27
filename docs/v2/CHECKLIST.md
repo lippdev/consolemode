@@ -1,4 +1,6 @@
-# Console Mode 2 Alpha — checklist da migração
+# Console Mode 2 Alpha — histórico da migração
+
+> Para decidir a publicação da 2.0, consulte [Prontidão da versão para Windows x64](PRONTIDAO.md), [Entrega](RELEASE.md) e o [roteiro de validação](../TESTING.md). A lista abaixo retrata a alpha de novembro. A distribuição pública atual mantém a FSE desativada.
 
 Alpha interna para Windows x64 na branch `v2-config` do GitHub. Atualizado em 26/11/2026.
 

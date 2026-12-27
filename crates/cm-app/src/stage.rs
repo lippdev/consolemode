@@ -72,6 +72,18 @@ pub fn step_aside(w: &mut Window) {
 /// follows a moment later.
 pub fn back_home(w: &mut Window) {
     cm_platform::restore_window(w);
+    reset_session_fullscreen(w);
+}
+
+/// Leave the guide's full screen without activating a minimized window over the desktop.
+pub fn back_to_tray(w: &mut Window) {
+    cm_platform::set_topmost(w, false);
+    cm_platform::shell_win::hide_window(w);
+    reset_session_fullscreen(w);
+    cm_platform::shell_win::hide_window(w);
+}
+
+fn reset_session_fullscreen(w: &mut Window) {
     if MADE_FULLSCREEN.swap(false, Ordering::Relaxed) && w.is_fullscreen() { w.toggle_fullscreen(); }
     WAS_FULLSCREEN.store(false, Ordering::Relaxed);
 }
