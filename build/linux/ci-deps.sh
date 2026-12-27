@@ -9,6 +9,6 @@ sudo apt-get install -y --no-install-recommends build-essential cmake clang lld 
   libxrender-dev libxkbfile-dev libwayland-dev wayland-protocols libdecor-0-dev \
   libfontconfig1-dev libfreetype6-dev libssl-dev libegl1-mesa-dev libgl1-mesa-dev \
   libvulkan-dev mesa-vulkan-drivers vulkan-tools xvfb xauth x11-xserver-utils xdotool \
-  dbus-x11 pulseaudio pulseaudio-utils desktop-file-utils fonts-dejavu-core
+  dbus-x11 pulseaudio pulseaudio-utils desktop-file-utils fonts-dejavu-core imagemagick
 rustc -Vv
 df -h .

@@ -1,0 +1,184 @@
+#!/usr/bin/env bash
+# Run under the dedicated Xvfb + PulseAudio session in GitHub Actions.
+# No window manager or accessibility service is required.
+set -euo pipefail
+if [[ ${GITHUB_ACTIONS:-} != true || $EUID == 0 || $# != 1 || $1 != /* || ! -x $1 ||
+      ${CM_SCREENSHOTS:-} != /* || ${XDG_RUNTIME_DIR:-} != /* || ${XDG_SESSION_TYPE:-} != x11 ]]; then
+  echo 'Use an isolated, unprivileged X11 runner with absolute binary and screenshot paths.' >&2
+  exit 2
+fi
+
+exec python3 -I -u - "$1" <<'PY'
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+binary = sys.argv[1]
+screenshots = Path(os.environ["CM_SCREENSHOTS"])
+screenshots.mkdir(parents=True, exist_ok=True)
+socket = Path(os.environ["XDG_RUNTIME_DIR"]) / "consolemode/session.sock"
+assert not socket.exists(), "an existing session must not be disturbed"
+desktop, tv = (f"cm_gui_{name}_{os.getpid()}" for name in ("desktop", "tv"))
+proc = window = None
+
+
+def run(*args, env=None, check=True):
+    child = subprocess.run(args, env=env, text=True, capture_output=True, timeout=12)
+    if check and child.returncode:
+        raise RuntimeError(f"{args}: exit {child.returncode}\n{child.stdout}\n{child.stderr}")
+    return child.stdout.strip()
+
+
+def wait_for(check, label, seconds=20):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if proc is not None and proc.poll() is not None:
+            raise RuntimeError(f"GUI exited with {proc.returncode} while waiting for {label}")
+        result = check()
+        if result:
+            return result
+        time.sleep(0.12)
+    raise TimeoutError(label)
+
+
+def find_window():
+    ids = run("xdotool", "search", "--onlyvisible", "--all", "--pid", str(proc.pid),
+              "--name", "^Console Mode$", check=False)
+    return ids.splitlines()[0] if ids else None
+
+
+def key(*keys):
+    # _NET_ACTIVE_WINDOW isn't available without a WM. Focus the actual X11
+    # window and send XTEST events, rather than targeting it with XSendEvent.
+    run("xdotool", "windowfocus", "--sync", window)
+    assert run("xdotool", "getwindowfocus", "-f") == window, "Console Mode lost X11 focus"
+    run("xdotool", "key", "--delay", "90", *keys)
+
+
+def capture():
+    run("import", "-silent", "-window", window, "-depth", "8", f"PNG24:{frame}")
+    # Sample a small copy for inspection. Keep the artifact at native resolution.
+    rgb = subprocess.check_output(["convert", str(frame), "-sample", "320x180!",
+                                   "-depth", "8", "RGB:-"], timeout=10)
+    assert len(rgb) == 320 * 180 * 3, "unexpected screenshot format"
+    return rgb
+
+
+def rendered(page, filename=None):
+    # The header, carousel and settings panel occupy different parts of the
+    # 16:9 window. Require light foreground pixels there, not just a gradient
+    # or the "loading" screen. Wait for two matching frames after a transition.
+    previous = None
+
+    def ready():
+        nonlocal previous
+        rgb = capture()
+
+        def bright(x0, y0, x1, y1):
+            return sum(min(rgb[i:i+3]) > 145 for y in range(y0, y1)
+                       for i in range((320*y+x0)*3, (320*y+x1)*3, 3))
+
+        header = bright(15, 9, 105, 24) > 5
+        tiles = bright(12, 28, 84, 68) > 20
+        # The two-card fixture leaves the top right empty on Home. The first
+        # two device controls fill it in Settings, next to the explanatory text.
+        options = bright(122, 35, 307, 73) > 22
+        expected = header and (tiles and not options if page == "home" else options)
+        stable = expected and rgb == previous
+        previous = rgb if expected else None
+        return stable
+
+    wait_for(ready, f"stable GPUI {page} pixels")
+    width, height = map(int, run("identify", "-format", "%w %h", str(frame)).split())
+    assert width >= 640 and height >= 360, (width, height)
+    if filename:
+        shutil.copyfile(frame, screenshots / filename)
+    print(f"Rendered {page} at {width}x{height}")
+
+
+with tempfile.TemporaryDirectory(prefix="cm-gui-") as directory:
+    root = Path(directory)
+    frame, log, trace = (root / name for name in ("frame.png", "console.log", "steam.args"))
+    settings = root / "config/consolemode/settings.json"
+    journal = root / "state/consolemode/session.json"
+    # Only the launcher is a fixture. GPUI, X11, session control, recovery
+    # journals, settings and switching between the two virtual sinks are real.
+    steam = root / "steam"
+    steam.write_text('#!/bin/sh\nprintf "%s\\n" "$@" >> "$CM_GUI_TRACE"\n')
+    steam.chmod(0o700)
+    env = dict(os.environ, PATH=directory + os.pathsep + os.environ["PATH"],
+               XDG_CONFIG_HOME=str(root / "config"), XDG_STATE_HOME=str(root / "state"),
+               CM_GUI_TRACE=str(trace))
+    env.pop("WAYLAND_DISPLAY", None)
+    cookie = Path(os.getenv("XDG_CONFIG_HOME", Path.home() / ".config")) / "pulse/cookie"
+    if cookie.is_file():
+        env.setdefault("PULSE_COOKIE", str(cookie))
+    original = run("pactl", "get-default-sink")
+    modules = []
+    try:
+        for sink in (desktop, tv):
+            modules.append(run("pactl", "load-module", "module-null-sink", f"sink_name={sink}"))
+        run("pactl", "set-default-sink", desktop)
+        wait_for(lambda: run("pactl", "get-default-sink") == desktop, "initial desktop audio")
+        listing = json.loads(run(binary, "--list", env=env))
+        assert listing["cards"][0]["name"] == "Steam Big Picture", listing["cards"]
+        sinks = [s["id"] for s in listing["sinks"]]
+        moves = sinks.index(tv) + 1  # The first choice is "leave unchanged".
+        with log.open("wb") as output:
+            proc = subprocess.Popen([binary, "--quit-after", "180"], stdin=subprocess.DEVNULL,
+                                    stdout=output, stderr=output, env=env)
+        wait_for(lambda: all(s in log.read_bytes() for s in
+                 (b"Linux: first render", b"Linux: library ready")), "GPUI and inventory", 45)
+        window = wait_for(find_window, "mapped Console Mode window")
+        run("xdotool", "windowfocus", "--sync", window)
+        rendered("home", "01-welcome.png")
+        key("Return")
+        rendered("settings", "02-session.png")
+        key("Down", "Down", *(["Right"] * moves), "Down", "Down", "Return")
+        wait_for(settings.is_file, "settings saved by GPUI")
+        saved = json.loads(settings.read_text())
+        assert saved == {"display": "", "exclusive": False, "sink": tv}, saved
+        assert run("pactl", "get-default-sink") == desktop, "saving changed desktop audio"
+        rendered("home")
+        key("Right", "Return")
+        wait_for(lambda: socket.is_socket() and trace.exists() and trace.read_bytes().endswith(b"\n"),
+                 "Big Picture URI and session control socket")
+        assert trace.read_text().splitlines() == ["steam://open/bigpicture"]
+        assert run("pactl", "get-default-sink") == tv, "GUI didn't apply the saved profile"
+        assert json.loads(journal.read_text())["sink"] == desktop, "desktop audio wasn't journaled"
+        run(binary, "--stop", env=env)
+        wait_for(lambda: not socket.exists() and not journal.exists()
+                 and run("pactl", "get-default-sink") == desktop, "desktop restoration")
+        rendered("home")
+        key("ctrl+q")
+        assert proc.wait(timeout=15) == 0, "GUI did not shut down cleanly"
+        print("GPUI keyboard navigation, persisted audio, simulated Steam, stop and restoration passed")
+    except BaseException:
+        if log.exists():
+            print(log.read_text(errors="replace")[-8000:], file=sys.stderr)
+        if frame.is_file():
+            shutil.copyfile(frame, screenshots / "last-frame.png")
+        raise
+    finally:
+        if proc is not None and proc.poll() is None:
+            if socket.is_socket():
+                run(binary, "--stop", env=env, check=False)
+                deadline = time.monotonic() + 8
+                while socket.exists() and time.monotonic() < deadline:
+                    time.sleep(0.1)
+            proc.terminate()
+            try:
+                proc.wait(timeout=8)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait(timeout=5)
+        for module in reversed(modules):
+            run("pactl", "unload-module", module, check=False)
+        if original:
+            run("pactl", "set-default-sink", original, check=False)
+PY

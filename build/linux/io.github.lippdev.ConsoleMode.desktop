@@ -1,0 +1,10 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Console Mode
+TryExec=consolemode
+Exec=consolemode
+Icon=io.github.lippdev.ConsoleMode
+Terminal=false
+Categories=Game;
+StartupWMClass=io.github.lippdev.ConsoleMode

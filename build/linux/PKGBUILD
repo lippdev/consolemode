@@ -1,0 +1,19 @@
+# Package the verified output of build/linux/package.sh, without network access.
+pkgname=consolemode-preview
+pkgver=${CM_VERSION:?Set CM_VERSION from the staging metadata}
+pkgrel=1
+pkgdesc='Console Mode (Rust + GPUI)'
+arch=('x86_64')
+url='https://github.com/lippdev/consolemode'
+license=('AGPL-3.0-only')
+depends=('glibc' 'gcc-libs' 'fontconfig' 'libxkbcommon-x11' 'libxcb' 'libx11'
+         'wayland' 'vulkan-icd-loader' 'libxrandr' 'libxi' 'dbus' 'systemd-libs')
+optdepends=('libkscreen: KDE Plasma 6' 'xorg-xrandr: X11' 'libpulse: PulseAudio / PipeWire'
+            'pipewire: pw-dump' 'wireplumber: wpctl' 'flatpak: Steam / Heroic / Lutris')
+options=('!debug' '!strip')
+source=('consolemode-linux-x86_64.tar.gz')
+sha256sums=("${CM_SHA256:?Set CM_SHA256 to the SHA-256 of the staging archive}")
+
+package() {
+    cp -a "$srcdir/usr" "$pkgdir/"
+}

@@ -3,6 +3,7 @@ name: Console Mode 2 Linux
 on:
   push:
     branches: [feat/v2-linux-cachyos, v2-config]
+    paths-ignore: ['docs/**', 'README*.md', 'CHANGELOG*.md']
   workflow_dispatch:
 
 permissions:
@@ -14,49 +15,60 @@ concurrency:
 
 env:
   CARGO_INCREMENTAL: '0'
-  CARGO_PROFILE_DEV_DEBUG: '0'
-  CARGO_PROFILE_TEST_DEBUG: '0'
-  CARGO_PROFILE_DEV_OPT_LEVEL: '0'
   CARGO_BUILD_JOBS: '3'
   CARGO_TERM_COLOR: never
 
 jobs:
   build:
-    name: Rust and GPUI on Linux x86_64
+    name: Rust, GPUI and virtual SDL3 controller
     runs-on: ubuntu-24.04
     timeout-minutes: 50
+    outputs:
+      package: ${{ steps.stage.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - name: Native build dependencies
         run: bash build/linux/ci-deps.sh
-      - uses: actions/cache@v5
+      - uses: actions/cache/restore@v5
         id: rust-cache
         with:
           path: |
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
-            target
-          key: cm2-linux-ubuntu24-v1-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
-          restore-keys: |
-            cm2-linux-ubuntu24-v1-${{ hashFiles('Cargo.lock') }}-
-            cm2-linux-ubuntu24-v1-
+            target/release
+          key: cm2-linux-ubuntu24-release-v2-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cm2-linux-ubuntu24-release-v2-
       - name: Validate the locked dependency graph
         run: cargo metadata --locked --format-version 1 --filter-platform x86_64-unknown-linux-gnu > /dev/null
-      - name: Test the session engine and the portable core
-        run: cargo test --workspace --locked --no-fail-fast
       - name: Build Console Mode for X11 and Wayland
+        id: compile
+        run: cargo build --release --locked -p cm-app --bin ConsoleMode2
+      - name: Stage application, licenses and desktop entry
+        if: steps.compile.outcome == 'success'
+        run: bash build/linux/package.sh target/release/ConsoleMode2 dist/linux
+      - uses: actions/upload-artifact@v7
+        id: stage
+        with:
+          name: Linux-staging-${{ github.sha }}
+          path: dist/linux/
+          compression-level: 0
+          retention-days: 2
+          if-no-files-found: error
+      - name: Test Rust workspace and virtual controller
         if: ${{ !cancelled() }}
-        run: cargo build --locked -p cm-app --bin ConsoleMode2
-      - name: Exercise isolated X11, audio and launcher sessions
-        if: ${{ !cancelled() && hashFiles('target/debug/ConsoleMode2') != '' }}
-        run: |
-          export XDG_RUNTIME_DIR="$(mktemp -d)" XDG_SESSION_TYPE=x11 HOME="$(mktemp -d)"
-          pulseaudio --start --exit-idle-time=-1
-          dbus-run-session -- xvfb-run -a -s "-screen 0 1600x900x24 -noreset" \
-              bash build/linux/ci-launchers.sh "$PWD/target/debug/ConsoleMode2"
+        run: cargo test --release --locked --workspace --no-fail-fast
+      - uses: actions/cache/save@v5
+        if: ${{ !cancelled() && steps.rust-cache.outputs.cache-hit != 'true' && steps.compile.outcome != 'skipped' }}
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target/release
+          key: ${{ steps.rust-cache.outputs.cache-primary-key }}
 
   legacy:
     name: Legacy compatibility tests
@@ -71,17 +83,89 @@ jobs:
           dotnet-version: '8.0.x'
       - run: dotnet test tests/ConsoleMode.Tests/ConsoleMode.Tests.csproj -c Release --nologo
 
-  cachyos:
-    name: CachyOS KDE runtime
+  services:
+    name: Linux device and recovery checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check shell syntax
+        run: |
+          for file in build/linux/*.sh build/linux/PKGBUILD; do bash -n "$file"; done
+          python3 -m py_compile build/linux/notices.py
+      - name: Test the Linux engine independently of graphics
+        run: cargo test --locked -p cm-linux
+      - name: Lint the Linux engine
+        run: cargo clippy --locked -p cm-linux --all-targets --no-deps
+      - name: Suggest formatting for new modules
+        run: |
+          rustfmt --edition 2024 --config max_width=120,use_small_heuristics=Max crates/cm-linux/src/lib.rs crates/cm-app/src/linux/mod.rs
+          git diff -- crates/cm-linux/src crates/cm-app/src/linux > linux-format.patch
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Linux-format
+          path: linux-format.patch
+          retention-days: 1
+
+  x11:
+    name: X11, Steam and PulseAudio sessions
+    needs: build
+    if: ${{ !cancelled() && needs.build.outputs.package != '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Verify KDE and PipeWire on CachyOS
+      - uses: actions/download-artifact@v8
+        with:
+          name: Linux-staging-${{ github.sha }}
+          path: staging
+      - name: Install test dependencies
+        run: bash build/linux/ci-deps.sh
+      - name: Use private Xvfb, D-Bus and PulseAudio servers
         run: |
+          (cd staging && sha256sum -c SHA256SUMS && tar -xzf consolemode-linux-x86_64.tar.gz)
+          dbus-run-session -- xvfb-run -a -s "-screen 0 1600x900x24 -noreset" \
+              bash build/linux/ci-x11.sh "$PWD/staging/usr/bin/consolemode"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: Linux-UI-${{ github.sha }}
+          path: ci-screenshots/*.png
+          if-no-files-found: warn
+          retention-days: 7
+
+  cachyos:
+    name: CachyOS package, Plasma Wayland and PipeWire
+    needs: build
+    if: ${{ !cancelled() && needs.build.outputs.package != '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: Linux-staging-${{ github.sha }}
+          path: staging
+      - name: Install, exercise and remove the package as on CachyOS
+        run: |
+          mkdir -p arch-output
           docker run --rm --env GITHUB_ACTIONS=true \
-            -v "$PWD/build/linux:/scripts:ro" \
+            -v "$PWD/build/linux:/scripts:ro" -v "$PWD/staging:/package:ro" \
+            -v "$PWD/arch-output:/out" \
             cachyos/cachyos@sha256:2745acb0350680bc36300b55ccdafb9dd653a4a381e9150b6557608a605ff0b0 \
             bash /scripts/ci-cachyos-deps.sh
+          (cd arch-output && sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@v7
+        if: needs.build.result == 'success'
+        with:
+          name: ConsoleMode-CachyOS-x86_64-${{ github.sha }}
+          path: arch-output/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
