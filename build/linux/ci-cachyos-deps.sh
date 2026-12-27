@@ -2,8 +2,15 @@
 # Only run in the disposable CachyOS CI container.
 set -euo pipefail
 [[ ${GITHUB_ACTIONS:-} == true && -f /.dockerenv ]]
-pacman -Syu --noconfirm --needed kwin libkscreen pipewire pipewire-pulse wireplumber libpulse \
+# Docker cannot create nested network namespaces for pacman's package hooks.
+# Use a temporary config only in this container. Package signatures stay required.
+sed '/^\[options\]/a DisableSandboxNetwork' /etc/pacman.conf > /tmp/ci-pacman.conf
+pacman --config /tmp/ci-pacman.conf -Syu --noconfirm --needed kwin libkscreen pipewire pipewire-pulse wireplumber libpulse \
     dbus vulkan-swrast vulkan-tools mesa libxkbcommon-x11 xorg-xrandr xorg-server-xvfb \
     xorg-xauth ttf-dejavu xdotool desktop-file-utils python
 pacman -Q cachyos-keyring libkscreen kwin pipewire-pulse wireplumber
-kwin_wayland --help
+# KWin carries CAP_SYS_NICE on Arch, outside Docker's capability bounding set.
+# Drop it in this disposable image instead of granting the container privileges.
+if [[ -n $(getcap /usr/bin/kwin_wayland) ]]; then setcap -r /usr/bin/kwin_wayland; fi
+useradd -m -s /bin/bash consolemode
+runuser -u consolemode -- kwin_wayland --help

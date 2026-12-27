@@ -10,7 +10,7 @@ permissions:
 
 concurrency:
   group: linux-v2-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 env:
   CARGO_INCREMENTAL: '0'
@@ -43,7 +43,11 @@ jobs:
             cm2-linux-ubuntu24-v1-${{ hashFiles('Cargo.lock') }}-
             cm2-linux-ubuntu24-v1-
       - name: Resolve the X11 and Wayland feature graph
-        run: cargo tree -p cm-app --features gpui_platform/x11,gpui_platform/wayland --depth 1
+        run: |
+          sed -i 's/^gpui_platform.workspace = true$/gpui_platform = { workspace = true, features = ["x11", "wayland"] }/' crates/cm-app/Cargo.toml
+          cargo metadata --format-version 1 --filter-platform x86_64-unknown-linux-gnu > /dev/null
+          grep -F 'name = "wayland-client"' Cargo.lock
+          grep -F 'name = "x11rb"' Cargo.lock
       - uses: actions/upload-artifact@v7
         with:
           name: linux-dependency-lock
@@ -51,8 +55,8 @@ jobs:
           retention-days: 1
       - name: Check the portable core
         run: cargo test --locked -p cm-core
-      - name: Build the UI primitives
-        run: cargo build --locked -p cm-ui
+      - name: Build the shared graphics dependencies
+        run: cargo build --locked -p cm-ui -p gpui_linux
 
   cachyos:
     name: CachyOS KDE runtime
