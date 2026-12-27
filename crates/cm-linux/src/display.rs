@@ -88,6 +88,17 @@ impl Mode {
         Ok(Self { id, width, height, millihz: (hz * 1000.).round() as u32 })
     }
 
+    fn hz(&self) -> String {
+        let whole = self.millihz / 1000;
+        let fraction = self.millihz % 1000;
+        if fraction == 0 { return whole.to_string(); }
+        format!("{whole}.{fraction:03}").trim_end_matches('0').to_owned()
+    }
+
+    fn key(&self) -> String {
+        format!("{}x{}@{}", self.width, self.height, self.hz())
+    }
+
     fn same_as(&self, other: &Self) -> bool {
         (self.width, self.height, self.millihz) == (other.width, other.height, other.millihz)
     }
@@ -106,6 +117,16 @@ impl Head {
                 && self.rotation == other.rotation && (self.scale - other.scale).abs() < 0.0001
                 && self.mode.as_ref().zip(other.mode.as_ref()).is_some_and(|(a,b)| a.same_as(b))
         ))
+    }
+
+    // The selector is data only. Only the identifier from the live monitor
+    // can become an argument to xrandr or kscreen-doctor.
+    fn selected_mode(&self, key: &str) -> Result<&Mode, String> {
+        let mut matches = self.modes.iter().filter(|m| m.millihz != 0 && m.key() == key);
+        match (matches.next(), matches.next()) {
+            (Some(mode), None) => Ok(mode),
+            _ => Err(format!("Game mode is missing or ambiguous on {}", self.name)),
+        }
     }
 
     fn resolve<'a>(&self, live: &'a Self) -> Result<&'a Mode, String> {
@@ -174,11 +195,22 @@ impl Layout {
             if let Some(m) = &h.mode {
                 label.push_str(&format!(" · {}×{}", m.width, m.height));
                 if m.millihz != 0 {
-                    let hz = format!("{:.3}", m.millihz as f64 / 1000.);
-                    label.push_str(&format!(" · {} Hz", hz.trim_end_matches('0').trim_end_matches('.')));
+                    label.push_str(&format!(" · {} Hz", m.hz()));
                 }
             }
             Output { id: h.name.clone(), label, active: h.active, primary: h.active && h.priority == 1 }
+        }).collect()
+    }
+
+    /// A saved preference is independent of compositor-local mode IDs. Don't
+    /// offer an unknown rate or a timing that refers to multiple native modes.
+    pub fn available_modes(&self, target: &str) -> Vec<(String, String)> {
+        let Some(head) = self.head(target) else { return Vec::new(); };
+        let mut modes: Vec<_> = head.modes.iter().filter(|m| m.millihz != 0).collect();
+        modes.sort_unstable_by_key(|m| std::cmp::Reverse((m.width, m.height, m.millihz)));
+        modes.chunk_by(|a, b| a.same_as(b)).filter_map(|group| {
+            let [m] = group else { return None; };
+            Some((m.key(), format!("{} × {} · {} Hz", m.width, m.height, m.hz())))
         }).collect()
     }
 
@@ -202,23 +234,62 @@ impl Layout {
         exclusive: bool,
         before_change: impl FnOnce() -> Result<(), String>,
     ) -> Result<(), String> {
+        self.apply_game(target, exclusive, "", before_change)
+    }
+
+    pub fn apply_game(
+        &self,
+        target: &str,
+        exclusive: bool,
+        mode: &str,
+        before_change: impl FnOnce() -> Result<(), String>,
+    ) -> Result<(), String> {
         if Backend::current()? != self.backend { return Err("Display backend changed".into()); }
-        self.apply_with(target, exclusive, before_change, &mut super::command::run)
+        self.apply_with(target, exclusive, mode, before_change, &mut super::command::run)
     }
 
     fn apply_with(
         &self,
         target: &str,
         exclusive: bool,
+        mode: &str,
         before_change: impl FnOnce() -> Result<(), String>,
         run: &mut Run<'_>,
     ) -> Result<(), String> {
         self.validate()?;
-        if self.head(target).is_none() { return Err("Unknown game display".into()); }
+        let desired = self.for_game(target, exclusive, mode)?;
         let live = self.backend.read(run)?;
         if !self.matches(&live) { return Err("Display layout changed before launch".into()); }
-        let desired = live.for_game(target, exclusive)?;
+        live.check_selection(target, mode)?;
         live.transition_after(&desired, before_change, run)
+    }
+
+    /// Rebuild the intended layout from the original snapshot. A game may not
+    /// launch if a user or the compositor changed it during confirmation.
+    pub fn verify_game(&self, target: &str, exclusive: bool, mode: &str) -> Result<(), String> {
+        if Backend::current()? != self.backend { return Err("Display backend changed".into()); }
+        self.verify_with(target, exclusive, mode, &mut super::command::run)
+    }
+
+    fn verify_with(
+        &self,
+        target: &str,
+        exclusive: bool,
+        mode: &str,
+        run: &mut Run<'_>,
+    ) -> Result<(), String> {
+        self.validate()?;
+        let expected = self.for_game(target, exclusive, mode)?;
+        let actual = self.backend.read(run)?;
+        actual.check_selection(target, mode)?;
+        if !expected.matches(&actual) { return Err("Game display layout changed during confirmation".into()); }
+        Ok(())
+    }
+
+    fn check_selection(&self, target: &str, mode: &str) -> Result<(), String> {
+        let output = self.head(target).ok_or("Game display is not connected")?;
+        if !mode.is_empty() { output.selected_mode(mode)?; }
+        Ok(())
     }
 
     /// Re-read the current compositor before using a possibly old journal. A failure
@@ -251,6 +322,10 @@ impl Layout {
                 || !(0.25..=8.0).contains(&h.scale)
                 || !(0..=65535).contains(&h.x) || !(0..=65535).contains(&h.y) {
                 return Err("Invalid or unsupported output metadata".into());
+            }
+            let mut ids = std::collections::HashSet::new();
+            if h.modes.iter().any(|m| !ids.insert(&m.id)) {
+                return Err("Duplicate display mode identifier".into());
             }
             if !h.active { continue; }
             if let Some((width, height)) = self.framebuffer {
@@ -304,11 +379,14 @@ impl Layout {
         self.validate()
     }
 
-    fn for_game(&self, target: &str, exclusive: bool) -> Result<Self, String> {
+    fn for_game(&self, target: &str, exclusive: bool, mode: &str) -> Result<Self, String> {
         let mut desired = self.clone();
-        if !self.head(target).ok_or("Game display is not connected")?.active {
-            desired.extend(target, None)?;
+        let head = desired.heads.iter_mut().find(|h| h.name == target).ok_or("Game display is not connected")?;
+        if !mode.is_empty() {
+            if !exclusive { return Err("A game mode requires exclusive output".into()); }
+            head.mode = Some(head.selected_mode(mode)?.clone());
         }
+        if !head.active { desired.extend(target, None)?; }
         let old_priority = desired.head(target).ok_or("Unknown output")?.priority;
         let mut framebuffer = None;
         for h in desired.heads.iter_mut().filter(|h| h.active) {

@@ -83,7 +83,7 @@ fn index_of(code: &str) -> Option<usize> {
 }
 
 /// Windows' display language (a LANGID) mapped to the nearest catalog; Portuguese when we have none.
-#[cfg(windows)]
+#[cfg(any(windows, test))]
 pub fn index_of_langid(langid: u16) -> usize {
     match langid & 0x3ff {
         0x09 => 1, // English
@@ -130,6 +130,7 @@ pub fn apply_tray_labels() {
 // ───────────── translating ─────────────
 
 /// Marks a text that is translated where it is drawn (see the module docs). Returns it unchanged.
+#[cfg(windows)]
 pub const fn n(src: &'static str) -> &'static str { src }
 
 fn entry(src: &str) -> Option<&'static Entry> {
@@ -168,6 +169,7 @@ pub fn tf(src: &str, args: &[&dyn Display]) -> String { fill(t(src), args) }
 
 /// Which plural form a language uses for `n`: Russian has three (1, 21… / 2–4, 22… / 0, 5–20…),
 /// French counts 0 and 1 as singular, the rest have two (1 / other).
+#[cfg(any(windows, test))]
 pub fn plural_index(lang: &str, n: u64) -> usize {
     match lang {
         "ru-RU" => {
@@ -180,6 +182,7 @@ pub fn plural_index(lang: &str, n: u64) -> usize {
 }
 
 /// A text with a count; `{0}` is the count: `tn("há {0} dias", days)`.
+#[cfg(any(windows, test))]
 pub fn tn(src: &str, n: u64) -> String {
     let text = match entry(src) {
         Some(Entry::One(s)) => s,
@@ -198,7 +201,7 @@ pub fn shown(text: &str) -> Cow<'_, str> {
     Cow::Borrowed(t(text))
 }
 
-#[cfg(all(test, windows))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::collections::{BTreeMap, BTreeSet};
@@ -275,6 +278,7 @@ mod tests {
     fn load(i: usize) -> Catalog { parse(SOURCES[i].unwrap()).unwrap_or_else(|e| panic!("{}: {e}", LANGUAGES[i].0)) }
 
     /// Every user-facing text that lives in tables rather than in `t("…")` calls.
+    #[cfg(windows)]
     fn table_texts() -> BTreeSet<String> {
         use crate::{overlays, settings, tour};
         let mut all = BTreeSet::new();
@@ -306,6 +310,7 @@ mod tests {
     }
 
     /// Numbers, resolutions, rates and the like read the same everywhere.
+    #[cfg(windows)]
     fn is_symbolic(s: &str) -> bool {
         let rest = s.replace(['×', '%', '.', ',', ' '], "").replace("Hz", "").replace("FPS", "").replace("HDMI", "");
         rest.chars().all(|c| c.is_ascii_digit() || matches!(c, 'K' | 'p'))
@@ -315,6 +320,7 @@ mod tests {
 
     /// A helper, not a check: `CM2_DUMP_KEYS=keys.json cargo test dump_keys -- --ignored` writes every
     /// text the code asks for (the skeleton of a new catalog, or the list to diff an old one against).
+    #[cfg(windows)]
     #[test]
     #[ignore]
     fn dump_keys() {
@@ -341,8 +347,9 @@ mod tests {
     fn every_text_in_the_source_has_an_entry_in_every_catalog() {
         let used = extract();
         assert!(used.len() > 100, "the extraction found only {} texts", used.len());
-        let mut wanted: BTreeSet<String> = used.keys().cloned().collect();
-        wanted.extend(table_texts());
+        let wanted: BTreeSet<String> = used.keys().cloned().collect();
+        #[cfg(windows)]
+        let wanted: BTreeSet<_> = wanted.into_iter().chain(table_texts()).collect();
         for i in 1..6 {
             let cat = load(i);
             let missing: Vec<_> = wanted.iter().filter(|k| !cat.contains_key(k.as_str())).collect();
@@ -350,6 +357,7 @@ mod tests {
         }
     }
 
+    #[cfg(windows)]
     #[test]
     fn no_catalog_keeps_a_text_nobody_asks_for() {
         let mut wanted: BTreeSet<String> = extract().into_keys().collect();
@@ -462,6 +470,7 @@ mod tests {
             CURRENT.store(i, Ordering::Relaxed);
             assert!(!t("Jogar").is_empty() && !t("Sistema").is_empty());
             assert!(tn("há {0} dias", 21).contains("21"), "{}", LANGUAGES[i].0);
+            #[cfg(windows)]
             assert!(shown("TV LG · desligada").starts_with("TV LG"));
         }
         CURRENT.store(0, Ordering::Relaxed);

@@ -5,7 +5,7 @@ mod cli;
 mod input;
 mod ui;
 
-use std::{path::PathBuf, sync::mpsc, thread};
+use std::{collections::HashMap, path::PathBuf, sync::mpsc, thread};
 
 use cm_linux::{
     audio, display,
@@ -32,6 +32,7 @@ struct Card {
 struct Model {
     cards: Vec<Card>,
     screens: Vec<Choice>,
+    modes: HashMap<String, Vec<Choice>>,
     sinks: Vec<Choice>,
     settings: Settings,
     warning: Option<String>,
@@ -45,6 +46,7 @@ fn message(problem: Problem) -> String {
         Problem::Display => t("Não foi possível usar a tela selecionada. Verifique a conexão e atualize os dispositivos."),
         Problem::Audio => t("A saída de áudio não está disponível. Atualize os dispositivos ou escolha outra saída."),
         Problem::Launch => t("Não foi possível iniciar ou manter o aplicativo aberto."),
+        Problem::SteamMissing => t("Instale a Steam pelo sistema ou pelo Flatpak e atualize os dispositivos."),
         Problem::Unconfirmed => t("O tempo de confirmação acabou. A tela anterior foi restaurada."),
         Problem::Restore => t("Reconecte os dispositivos e reabra o Console Mode para concluir a restauração."),
     }.into()
@@ -86,9 +88,15 @@ fn inventory(recover: bool) -> Model {
             Settings::default()
         }
     };
+    let mut modes = HashMap::new();
     let (backend, screens) = match display::snapshot() {
         Ok(layout) => {
-            let screens = layout.outputs().into_iter().map(|o| Choice { id: o.id, label: o.label }).collect();
+            let screens = layout.outputs().into_iter().map(|o| {
+                let supported = layout.available_modes(&o.id).into_iter()
+                    .map(|(id, label)| Choice { id, label }).collect();
+                modes.insert(o.id.clone(), supported);
+                Choice { id: o.id, label: o.label }
+            }).collect();
             (layout.backend().to_string(), screens)
         }
         Err(e) => {
@@ -107,7 +115,7 @@ fn inventory(recover: bool) -> Model {
     if !settings.sink.is_empty() && !sinks.iter().any(|x| x.id == settings.sink) {
         warning.get_or_insert_with(|| message(Problem::Audio));
     }
-    Model { settings, cards: cards(), screens, sinks, warning, backend }
+    Model { settings, cards: cards(), screens, modes, sinks, warning, backend }
 }
 
 fn load() -> Model { inventory(true) }

@@ -1,4 +1,5 @@
 {
+  "Instale a Steam pelo sistema ou pelo Flatpak e atualize os dispositivos.": "Install Steam using your package manager or Flatpak, then refresh devices.",
   "Já existe uma sessão em andamento.": "A session is already running.",
   "Não foi possível usar a tela selecionada. Verifique a conexão e atualize os dispositivos.": "Couldn’t use the selected display. Check the connection and refresh devices.",
   "A saída de áudio não está disponível. Atualize os dispositivos ou escolha outra saída.": "Audio output unavailable. Refresh devices or choose another output.",

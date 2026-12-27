@@ -9,10 +9,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: linux-v2-${{ github.ref }}
-  cancel-in-progress: false
-
 env:
   CARGO_INCREMENTAL: '0'
   CARGO_BUILD_JOBS: '3'
@@ -21,6 +17,9 @@ env:
 jobs:
   build:
     name: Rust, GPUI and virtual SDL3 controller
+    concurrency:
+      group: linux-v2-${{ github.ref }}
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     outputs:
@@ -100,10 +99,12 @@ jobs:
       - name: Lint the Linux engine
         run: cargo clippy --locked -p cm-linux --all-targets --no-deps
       - name: Suggest formatting for new modules
+        if: ${{ !cancelled() }}
         run: |
           rustfmt --edition 2024 --config max_width=120,use_small_heuristics=Max crates/cm-linux/src/lib.rs crates/cm-app/src/linux/mod.rs
           git diff -- crates/cm-linux/src crates/cm-app/src/linux > linux-format.patch
       - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
         with:
           name: Linux-format
           path: linux-format.patch

@@ -28,7 +28,7 @@ pub enum Phase { Confirm, Running, Restoring }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Problem {
-    Busy, Profile, Display, Audio, Launch, Unconfirmed, Restore,
+    Busy, Profile, Display, Audio, Launch, SteamMissing, Unconfirmed, Restore,
 }
 
 type Result<T> = std::result::Result<T, Problem>;
@@ -95,7 +95,9 @@ struct Journal {
 
 impl Journal {
     fn capture(settings: &Settings) -> Result<Self> {
-        if settings.exclusive && settings.display.is_empty() { return Err(Problem::Display); }
+        if settings.exclusive && settings.display.is_empty() || !settings.mode.is_empty() && !settings.exclusive {
+            return Err(Problem::Display);
+        }
         let display = if settings.display.is_empty() { None } else {
             let layout = display::snapshot().map_err(problem(Problem::Display))?;
             if !layout.outputs().iter().any(|o| o.id == settings.display) { return Err(Problem::Display); }
@@ -172,7 +174,21 @@ impl Watchdog {
             .process_group(0).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null())
             .spawn()?;
         let mut ready = [0u8; 1];
-        if child.stdout.take().expect("piped stdout").read_exact(&mut ready).is_err() || ready != [1] {
+        let mut pipe = child.stdout.take().expect("piped stdout");
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut connected = false;
+        if crate::command::nonblocking(&pipe).is_ok() {
+            loop {
+                match pipe.read(&mut ready) {
+                    Ok(1) if ready == [1] => { connected = true; break; }
+                    Err(e) if e.kind() == io::ErrorKind::WouldBlock && Instant::now() < deadline => {
+                        thread::sleep(Duration::from_millis(10));
+                    }
+                    _ => break,
+                }
+            }
+        }
+        if !connected {
             let _ = child.kill();
             let _ = child.wait();
             return Err(io::Error::other("Could not start the recovery guard"));
@@ -182,6 +198,15 @@ impl Watchdog {
 
     fn disarm(mut self) {
         if let Some(mut pipe) = self.0.stdin.take() { let _ = pipe.write_all(&[1]); }
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < deadline {
+            match self.0.try_wait() {
+                Ok(Some(_)) => return,
+                Ok(None) => thread::sleep(Duration::from_millis(10)),
+                Err(_) => break,
+            }
+        }
+        let _ = self.0.kill();
         let _ = self.0.wait();
     }
 }
@@ -215,6 +240,9 @@ pub fn run(
     recover_locked(paths).map_err(|e| problem(Problem::Restore)(e.to_string()))?;
     // Do not silently ignore an unreadable profile to perform a one-click launch.
     paths.load().map_err(state_error)?;
+    if matches!(target, Target::Steam | Target::Game(_)) && !launcher::steam_available() {
+        return Err(Problem::SteamMissing);
+    }
     let control = paths.listen().map_err(state_error)?;
     let mut journal = Journal::capture(settings)?;
     let watchdog = (!journal.empty()).then(Watchdog::arm).transpose().map_err(state_error)?;
@@ -222,7 +250,7 @@ pub fn run(
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         if poll(&control, &commands) == Some(Command::Stop) { return Ok(()); }
         if let Some(layout) = &journal.display {
-            layout.apply_with_preflight(&settings.display, settings.exclusive, || {
+            layout.apply_game(&settings.display, settings.exclusive, &settings.mode, || {
                 storage::write_json(&paths.journal(), &journal).map_err(|e| e.to_string())?;
                 persisted = true;
                 Ok(())
@@ -240,6 +268,8 @@ pub fn run(
                 if answer == Some(Command::Confirm) { break; }
                 thread::sleep(Duration::from_millis(40));
             }
+            layout.verify_game(&settings.display, settings.exclusive, &settings.mode)
+                .map_err(problem(Problem::Display))?;
         }
         if !settings.sink.is_empty() {
             if !persisted {
@@ -264,7 +294,13 @@ pub fn run(
     })).unwrap_or(Err(Problem::Launch));
     notify(Phase::Restoring);
     if let Some(guard) = watchdog {
-        let restored = if persisted { journal.restore(paths) } else { Ok(()) };
+        let restored = if persisted {
+            journal.restore(paths).or_else(|_| {
+                if journal.empty() { return journal.persist_remaining(paths); }
+                thread::sleep(Duration::from_millis(500));
+                journal.restore(paths)
+            })
+        } else { Ok(()) };
         guard.disarm();
         restored.map_err(|e| problem(Problem::Restore)(e.to_string()))?;
     }

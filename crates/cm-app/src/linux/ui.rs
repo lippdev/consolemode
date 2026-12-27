@@ -96,9 +96,9 @@ fn accepts_pad(key: Key, focused: bool, phase: Phase) -> bool {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Row { Display, Exclusive, Sound, Scan, Save }
+enum Row { Display, Exclusive, Mode, Sound, Scan, Save }
 
-const ROWS: [Row; 5] = [Row::Display, Row::Exclusive, Row::Sound, Row::Scan, Row::Save];
+const ROWS: [Row; 6] = [Row::Display, Row::Exclusive, Row::Mode, Row::Sound, Row::Scan, Row::Save];
 
 impl Row {
     fn step(self, forward: bool) -> Self {
@@ -119,6 +119,34 @@ fn cycle(current: &str, entries: &[Choice], forward: bool) -> String {
     };
     let next = (i + if forward { 1 } else { entries.len() }) % (entries.len() + 1);
     if next == 0 { String::new() } else { entries[next - 1].id.clone() }
+}
+
+impl Model {
+    fn has_screen(&self, settings: &Settings) -> bool {
+        !settings.display.is_empty() && self.screens.iter().any(|d| d.id == settings.display)
+    }
+
+    fn mode_choices(&self, settings: &Settings) -> &[Choice] {
+        if !settings.exclusive || !self.has_screen(settings) { return &[]; }
+        self.modes.get(&settings.display).map(Vec::as_slice).unwrap_or_default()
+    }
+
+    fn cycle_screen(&self, settings: &mut Settings, forward: bool) {
+        settings.display = cycle(&settings.display, &self.screens, forward);
+        // Never carry a TV's exclusive mode or timing over to another target.
+        settings.exclusive = false;
+        settings.mode.clear();
+    }
+
+    fn toggle_exclusive(&self, settings: &mut Settings) {
+        settings.exclusive = self.has_screen(settings) && !settings.exclusive;
+        settings.mode.clear();
+    }
+
+    fn cycle_mode(&self, settings: &mut Settings, forward: bool) {
+        let modes = self.mode_choices(settings);
+        if !modes.is_empty() { settings.mode = cycle(&settings.mode, modes, forward); }
+    }
 }
 
 struct Panel {
@@ -213,19 +241,12 @@ impl Panel {
         self.row = row;
         self.notice = None;
         match row {
-            Row::Display => {
-                settings.display = cycle(&settings.display, &model.screens, forward);
-                // Turning off other displays is always an explicit action for this target.
-                settings.exclusive = false;
+            Row::Display => model.cycle_screen(settings, forward),
+            Row::Exclusive | Row::Mode if !model.has_screen(settings) => {
+                self.notice = Some(t("Escolha a tela de jogo em Sessão antes de jogar").into());
             }
-            Row::Exclusive => {
-                if !settings.display.is_empty() && model.screens.iter().any(|d| d.id == settings.display) {
-                    settings.exclusive = !settings.exclusive;
-                } else {
-                    settings.exclusive = false;
-                    self.notice = Some(t("Escolha a tela de jogo em Sessão antes de jogar").into());
-                }
-            }
+            Row::Exclusive => model.toggle_exclusive(settings),
+            Row::Mode => model.cycle_mode(settings, forward),
             Row::Sound => settings.sink = cycle(&settings.sink, &model.sinks, forward),
             Row::Scan => self.refresh(cx),
             Row::Save => self.save(cx),
@@ -401,6 +422,71 @@ impl Panel {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn screens() -> Model {
+        let choice = |id: &str| Choice { id: id.into(), label: id.into() };
+        Model {
+            cards: Vec::new(),
+            screens: vec![choice("DP-1"), choice("HDMI-A-1")],
+            modes: std::collections::HashMap::from([
+                ("DP-1".into(), vec![choice("2560x1440@165"), choice("1920x1080@59.94")]),
+                ("HDMI-A-1".into(), vec![choice("3840x2160@120")]),
+            ]),
+            settings: Settings::default(), sinks: Vec::new(), warning: None, backend: "KScreen".into(),
+        }
+    }
+
+    #[test]
+    fn choosing_a_display_or_enabling_exclusive_does_not_pick_a_mode() {
+        let model = screens();
+        let mut draft = Settings::default();
+        model.toggle_exclusive(&mut draft);
+        assert!(!draft.exclusive);
+        model.cycle_screen(&mut draft, true);
+        model.cycle_mode(&mut draft, true);
+        assert_eq!(draft.display, "DP-1");
+        assert!(draft.mode.is_empty() && model.mode_choices(&draft).is_empty());
+        model.toggle_exclusive(&mut draft);
+        assert!(draft.exclusive && draft.mode.is_empty());
+        model.cycle_mode(&mut draft, false);
+        assert_eq!(draft.mode, "1920x1080@59.94");
+        model.cycle_mode(&mut draft, true);
+        assert!(draft.mode.is_empty());
+        assert_eq!(Row::Exclusive.step(true), Row::Mode);
+        assert_eq!(Row::Mode.step(true), Row::Sound);
+    }
+
+    #[test]
+    fn a_timing_cannot_follow_a_screen_change_or_exclusive_toggle() {
+        let model = screens();
+        let mut draft = Settings { sink: "HDMI".into(), ..Settings::default() };
+        model.cycle_screen(&mut draft, true);
+        model.toggle_exclusive(&mut draft);
+        model.cycle_mode(&mut draft, true);
+        assert_eq!(draft.mode, "2560x1440@165");
+        model.cycle_screen(&mut draft, true);
+        assert_eq!(draft.display, "HDMI-A-1");
+        assert!(!draft.exclusive && draft.mode.is_empty());
+        model.toggle_exclusive(&mut draft);
+        model.cycle_mode(&mut draft, true);
+        assert_eq!(draft.mode, "3840x2160@120");
+        model.toggle_exclusive(&mut draft);
+        assert!(!draft.exclusive && draft.mode.is_empty());
+        assert_eq!(draft.sink, "HDMI");
+    }
+
+    #[test]
+    fn disconnected_devices_or_obsolete_timings_never_select_a_substitute() {
+        let mut model = screens();
+        let mut draft = Settings {
+            display: "DP-1".into(), exclusive: true, mode: "1920x1080@50".into(), ..Settings::default()
+        };
+        model.cycle_mode(&mut draft, true);
+        assert!(draft.mode.is_empty());
+        model.screens.clear(); // Simulate a stale modes cache after hot-unplug.
+        model.cycle_mode(&mut draft, false);
+        assert!(draft.mode.is_empty() && model.mode_choices(&draft).is_empty());
+    }
 
     #[test]
     fn device_choices_include_an_explicit_no_change_and_handle_disconnects() {

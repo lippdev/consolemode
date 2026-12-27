@@ -3,7 +3,7 @@
 
 use std::{
     env,
-    fs::{self, File},
+    fs::File,
     io::{Read, Seek, SeekFrom},
     os::unix::{fs::PermissionsExt, process::CommandExt},
     path::{Path, PathBuf},
@@ -241,7 +241,7 @@ impl Drop for Running {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{io::Write, time::{Duration, Instant}};
+    use std::{fs, io::Write, time::{Duration, Instant}};
 
     fn temp(label: &str) -> PathBuf {
         env::temp_dir().join(format!("cm-launch-{label}-{}", std::process::id()))

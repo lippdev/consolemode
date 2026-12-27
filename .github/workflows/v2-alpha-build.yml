@@ -56,11 +56,18 @@ jobs:
           .\build\Publish-ConsoleMode2.ps1 -Target Installer
 
       - name: Test Rust workspace
-        run: cargo test --workspace --release --locked
+        run: cargo test --workspace --features cm-app/windows-home --release --locked
 
       - name: Verify upgrades from Alpha 2 and stable 1.7.1
         shell: powershell
         run: .\build\Test-ConsoleMode2Installer.ps1
+
+      - name: Rehearse the Beta 4 to preview to stable transition without publishing
+        if: github.ref == 'refs/heads/feat/v2-linux-cachyos'
+        shell: powershell
+        run: |
+          .\build\Test-ConsoleMode2Transition.ps1
+          git diff --exit-code -- Cargo.toml Cargo.lock
 
       - name: Save tested installer and checksum
         # On the public repository, binaries are distributed manually via a release draft.

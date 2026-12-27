@@ -815,7 +815,6 @@ dependencies = [
 name = "cm-linux"
 version = "2.0.0-beta.4"
 dependencies = [
- "cm-core",
  "libc",
  "serde",
  "serde_json",

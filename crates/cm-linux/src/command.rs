@@ -10,7 +10,7 @@ pub(crate) fn run(program: &str, args: &[String]) -> Result<String, String> {
     run_with_timeout(program, args, Duration::from_secs(8))
 }
 
-fn nonblocking(pipe: &impl AsRawFd) -> io::Result<()> {
+pub(crate) fn nonblocking(pipe: &impl AsRawFd) -> io::Result<()> {
     let fd = pipe.as_raw_fd();
     // SAFETY: the pipe is borrowed for the duration of the call. We own the read end.
     unsafe {

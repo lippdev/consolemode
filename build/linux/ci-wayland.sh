@@ -100,11 +100,13 @@ def diagnostic():
     print("KWin virtual outputs and KScreen round trip passed (diagnostic only)")
 
 
-def session(crash):
+def session(crash, mode=None):
     path = home / ("crash.log" if crash else "session.log")
+    args = [app, "--display", target, "--exclusive"]
+    if mode:
+        args += ["--mode", mode]
     with path.open("w") as log:
-        client = sp.Popen([app, "--display", target, "--exclusive", "--run", "/usr/bin/sleep", "60"],
-                          stderr=log)
+        client = sp.Popen([*args, "--run", "/usr/bin/sleep", "60"], stderr=log)
 
     def event(name):
         marker = f"CM_EVENT {name}"
@@ -144,12 +146,24 @@ def check_app():
     ):
         raise RuntimeError(f"Unexpected monitor list: {screens}")
     print("Console Mode:", screens)
+    # KWin's virtual connectors expose one timing. Compare it to the display
+    # server and exercise both explicit and automatic mode selection.
+    keys = {}
+    for screen in screens:
+        output = desktop[screen["id"]]
+        size = output["size"]
+        hz = f"{output['millihz'] / 1000:.3f}".rstrip("0").rstrip(".")
+        key = f"{size['width']}x{size['height']}@{hz}"
+        matches = [item for item in screen["modes"] if item["id"] == key]
+        if len(matches) != 1 or not matches[0]["label"].strip():
+            raise RuntimeError(f"Missing or ambiguous display mode {key}: {screen}")
+        keys[screen["id"]] = key
     ui = run(app, "--quit-after", "5", timeout=35)
     for marker in ("Linux: first render", "Linux: library ready"):
         if marker not in ui.stderr:
             raise RuntimeError(f"Missing {marker}\n{ui.stderr}")
         print(marker)
-    session(crash=False)
+    session(crash=False, mode=keys[target])
     session(crash=True)
 
 

@@ -139,10 +139,11 @@ with tempfile.TemporaryDirectory(prefix="cm-gui-") as directory:
         rendered("home", "01-welcome.png")
         key("Return")
         rendered("settings", "02-session.png")
-        key("Down", "Down", *(["Right"] * moves), "Down", "Down", "Return")
+        # Right on Picture without an exclusive display must not select a mode.
+        key("Down", "Down", "Right", "Down", *(["Right"] * moves), "Down", "Down", "Return")
         wait_for(settings.is_file, "settings saved by GPUI")
         saved = json.loads(settings.read_text())
-        assert saved == {"display": "", "exclusive": False, "sink": tv}, saved
+        assert saved == {"display": "", "exclusive": False, "mode": "", "sink": tv}, saved
         assert run("pactl", "get-default-sink") == desktop, "saving changed desktop audio"
         rendered("home")
         key("Right", "Return")

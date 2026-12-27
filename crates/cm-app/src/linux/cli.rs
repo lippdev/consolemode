@@ -7,7 +7,7 @@ use super::{Command, Paths, Phase, Problem, Settings, Target, inventory, message
 
 const USAGE: &str = "consolemode [--fullscreen] [--quit-after SECONDS]
 consolemode --list | --confirm | --stop | --recover | --version
-consolemode [--display ID [--exclusive]] [--audio ID] (--start | --game APPID | --run /PATH [ARGS…])";
+consolemode [--display ID [--exclusive [--mode WIDTHxHEIGHT@HZ]]] [--audio ID] (--start | --game APPID | --run /PATH [ARGS…])";
 
 #[derive(Debug, PartialEq, Eq)]
 enum Action {
@@ -48,6 +48,7 @@ fn parse(argv: Vec<String>) -> Option<Action> {
             }
             "--exclusive" if !settings.exclusive => settings.exclusive = true,
             "--display" if settings.display.is_empty() => settings.display = id(args.next()?)?,
+            "--mode" if settings.mode.is_empty() => settings.mode = id(args.next()?)?,
             "--audio" if settings.sink.is_empty() => settings.sink = id(args.next()?)?,
             "--start" if target.is_none() => target = Some(Target::Steam),
             "--game" if target.is_none() => {
@@ -63,6 +64,7 @@ fn parse(argv: Vec<String>) -> Option<Action> {
         }
     }
     if settings.exclusive && settings.display.is_empty() { return None; }
+    if !settings.mode.is_empty() && !settings.exclusive { return None; }
     let explicit = (settings != Settings::default()).then_some(settings);
     match target {
         Some(target) if !fullscreen && quit_after.is_none() => Some(Action::Launch(target, explicit)),
@@ -77,9 +79,13 @@ fn list() {
         .map(|o| json!({"id": o.id, "label": o.label})).collect::<Vec<_>>();
     println!("{}", json!({
         "version": env!("CARGO_PKG_VERSION"),
+        "language": crate::i18n::code(),
         "backend": model.backend,
         "settings": model.settings,
-        "screens": devices(&model.screens),
+        "screens": model.screens.iter().map(|screen| json!({
+            "id": screen.id, "label": screen.label,
+            "modes": devices(model.modes.get(&screen.id).map_or(&[], Vec::as_slice)),
+        })).collect::<Vec<_>>(),
         "sinks": devices(&model.sinks),
         "warning": model.warning,
         "cards": model.cards.into_iter().map(|c| {
@@ -155,6 +161,7 @@ mod tests {
             &["--display", "--start"], &["--exclusive", "--start"],
             &["--audio", "TV"], &["--run", "echo"], &["--display", "eDP-1", "--confirm"],
             &["--start", "--game", "42"], &["--fullscreen", "--start"], &["--quit-after", "0"],
+            &["--display", "DP-1", "--mode", "1280x720@60", "--start"],
         ] {
             assert_eq!(action(args), None, "{args:?}");
         }
@@ -164,11 +171,11 @@ mod tests {
 
     #[test]
     fn one_shot_settings_and_literal_program_arguments_remain_separate() {
-        let launch = action(&["--display", "HDMI-A-1", "--exclusive", "--audio", "alsa.stereo",
+        let launch = action(&["--display", "HDMI-A-1", "--exclusive", "--mode", "1920x1080@59.94", "--audio", "alsa.stereo",
             "--run", "/opt/My Game", "--stop", "$(example)", ""]);
         assert_eq!(launch, Some(Action::Launch(
             Target::Program { path: "/opt/My Game".into(), args: vec!["--stop".into(), "$(example)".into(), "".into()] },
-            Some(Settings { display: "HDMI-A-1".into(), sink: "alsa.stereo".into(), exclusive: true }),
+            Some(Settings { display: "HDMI-A-1".into(), sink: "alsa.stereo".into(), exclusive: true, mode: "1920x1080@59.94".into() }),
         )));
     }
 }

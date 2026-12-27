@@ -1,4 +1,5 @@
 {
+  "V2LinuxSteamMissing": "Installiere Steam über den Paketmanager oder Flatpak und aktualisiere die Geräteliste.",
   "V2LinuxBusy": "Es läuft bereits eine Sitzung.",
   "V2LinuxDisplay": "Die gewählte Anzeige ist nicht verfügbar. Prüfe die Verbindung und aktualisiere die Geräteliste.",
   "V2LinuxAudio": "Audioausgang nicht verfügbar. Aktualisiere die Geräteliste oder wähle einen anderen Ausgang.",

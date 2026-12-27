@@ -1,4 +1,5 @@
 //! Read-only look at what the launch layer sees: `cargo run -p cm-platform --example launchers`
+#[cfg(windows)]
 fn main() {
     use cm_platform::launch::*;
     let w = windows();
@@ -8,4 +9,10 @@ fn main() {
     println!("big picture window: {:?}", big_picture_window().map(|w| (w.title, w.class)));
     println!("playnite window: {:?}", playnite_window().map(|w| w.title));
     for x in w.iter().filter(|x| x.area() > 200_000).take(6) { println!("  big window: {:?} [{}] fullscreen={}", x.title, x.class, is_fullscreen(x)); }
+}
+
+#[cfg(target_os = "linux")]
+fn main() {
+    println!("Steam: {}", cm_linux::launcher::steam_available());
+    for (name, _) in cm_linux::launcher::detected_programs() { println!("{name}"); }
 }

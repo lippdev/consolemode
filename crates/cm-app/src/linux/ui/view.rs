@@ -264,24 +264,34 @@ impl Panel {
     }
 
     fn settings(&self, ui: &Ui, model: &Model, settings: &Settings, cx: &mut Context<Self>) -> Div {
+        let modes = model.mode_choices(settings);
+        let detail = match self.row {
+            Row::Mode | Row::Exclusive if !model.has_screen(settings) =>
+                t("Escolha a tela de jogo em Sessão antes de jogar").to_owned(),
+            Row::Mode if !settings.exclusive => format!("{} → {}", t("Outras telas"), t("Desligar na sessão")),
+            Row::Display | Row::Exclusive | Row::Mode =>
+                t("Uma nova tela ou resolução sempre pede confirmação. Sem resposta, o PC volta ao estado anterior.").to_owned(),
+            _ => t("Ao encerrar, o Console Mode restaura a saída anterior.").to_owned(),
+        };
         let summary = div().w(ui.u(545.)).flex_none().child(title(ui, t("Sessão"), 64.))
             .child(div().mt(ui.u(26.)).child(body(ui, t("Pressione as setas para mudar e salve antes de jogar."))))
-            .child(div().mt(ui.u(25.)).child(body(ui, t("Ao encerrar, o Console Mode restaura a saída anterior."))));
-        let mut list = div().flex_1().min_w_0().flex().flex_col().gap(ui.u(13.));
+            .child(div().mt(ui.u(25.)).child(body(ui, detail)));
+        let mut list = div().flex_1().min_w_0().flex().flex_col().gap(ui.u(10.));
         for (index, row) in ROWS.into_iter().enumerate() {
             let (icon, name, value) = match row {
                 Row::Display => (glyph::TV, t("Tela de jogo"), Some(label(&settings.display, &model.screens))),
-                Row::Sound => (glyph::SPEAKER, t("Saída de áudio"), Some(label(&settings.sink, &model.sinks))),
                 Row::Exclusive => (glyph::DESKTOP_OFF, t("Outras telas"), Some(if settings.exclusive {
                     t("Desligar na sessão").into()
                 } else { t("Deixar ligadas").into() })),
+                Row::Mode => (glyph::ASPECT_RATIO, t("Imagem"), Some(label(&settings.mode, modes))),
+                Row::Sound => (glyph::SPEAKER, t("Saída de áudio"), Some(label(&settings.sink, &model.sinks))),
                 Row::Scan => (glyph::SYSTEM_UPDATE, t("Atualizar dispositivos"), None),
                 Row::Save => (glyph::CHECK_CIRCLE, t("Salvar"), None),
             };
             let selected = self.row == row;
-            let unavailable = row == Row::Exclusive
-                && (settings.display.is_empty() || !model.screens.iter().any(|d| d.id == settings.display));
-            let mut option = div().id(("setting", index)).h(ui.u(103.)).px(ui.u(28.)).cursor_pointer()
+            let unavailable = (row == Row::Exclusive && !model.has_screen(settings))
+                || (row == Row::Mode && modes.is_empty());
+            let mut option = div().id(("setting", index)).h(ui.u(90.)).px(ui.u(28.)).cursor_pointer()
                 .flex().items_center().justify_between().gap(ui.u(18.)).rounded(ui.u(22.))
                 .bg(color::white(if selected { 0.16 } else { 0.06 }))
                 .text_color(if unavailable { color::dim() } else { color::ink() })
@@ -309,7 +319,7 @@ impl Panel {
             }
             list = list.child(option);
         }
-        div().absolute().top(ui.u(191.)).left(ui.u(94.)).right(ui.u(94.)).flex().gap(ui.u(104.))
+        div().absolute().top(ui.u(176.)).left(ui.u(94.)).right(ui.u(94.)).flex().gap(ui.u(104.))
             .child(summary).child(list)
     }
 

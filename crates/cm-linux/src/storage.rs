@@ -19,6 +19,8 @@ pub struct Settings {
     /// Empty leaves the compositor in charge. Never infer an exclusive screen.
     pub display: String,
     pub exclusive: bool,
+    /// A mode advertised by that connector, never a raw compositor command.
+    pub mode: String,
     /// The persistent sink name, never the transient PipeWire node ID.
     pub sink: String,
 }
@@ -55,7 +57,7 @@ impl Paths {
     }
 
     pub fn save(&self, settings: &Settings) -> io::Result<()> {
-        if settings.exclusive && settings.display.is_empty() {
+        if settings.exclusive && settings.display.is_empty() || !settings.mode.is_empty() && !settings.exclusive {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, "Exclusive mode needs a display"));
         }
         let _lock = self.lock()?;
@@ -133,8 +135,17 @@ pub(crate) fn write_json(path: &Path, value: &impl Serialize) -> io::Result<()> 
     private_dir(directory)?;
     let bytes = serde_json::to_vec_pretty(value)?;
     if bytes.len() > 1 << 20 { return Err(io::Error::other("File too large")); }
-    let tmp = path.with_extension(format!("tmp-{}", std::process::id()));
-    let mut out = OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp)?;
+    // An abrupt shutdown can leave a temporary file from a recycled PID.
+    // Never truncate or remove a file that was not created by this writer.
+    let mut attempt = 0;
+    let (tmp, mut out) = loop {
+        let tmp = path.with_extension(format!("tmp-{}-{attempt}", std::process::id()));
+        match OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp) {
+            Ok(out) => break (tmp, out),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists && attempt < 32 => attempt += 1,
+            Err(e) => return Err(e),
+        }
+    };
     let result = (|| {
         out.write_all(&bytes)?;
         out.sync_all()?;
@@ -155,10 +166,16 @@ mod tests {
         fs::create_dir(&root).unwrap();
         let paths = Paths { config: root.join("settings.json"), state: root.join("state"), socket: root.join("cmd") };
         assert_eq!(paths.load().unwrap(), Settings::default());
-        let mut cfg = Settings { display:"DP-1".into(), exclusive:true, sink:"usb".into() };
+        let mut cfg = Settings { display:"DP-1".into(), exclusive:true, sink:"usb".into(), mode:"3840x2160@120".into() };
+        let orphan = paths.config.with_extension(format!("tmp-{}-0", std::process::id()));
+        fs::write(&orphan, b"unfinished").unwrap();
         fs::write(&paths.config, br#"{"future":123}"#).unwrap();
         paths.save(&cfg).unwrap();
         assert_eq!(paths.load().unwrap(), cfg);
+        assert_eq!(fs::read(orphan).unwrap(), b"unfinished");
+        cfg.exclusive = false;
+        assert!(paths.save(&cfg).is_err());
+        cfg.exclusive = true;
         assert_eq!(read_json::<Value>(&paths.config).unwrap().unwrap()["future"], 123);
         let lock = paths.lock().unwrap();
         assert!(paths.lock().is_err());
