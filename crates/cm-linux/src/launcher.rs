@@ -6,7 +6,10 @@ use std::{
     ffi::OsString,
     fs::File,
     io::{Read, Seek, SeekFrom},
-    os::unix::{fs::{OpenOptionsExt, PermissionsExt}, process::CommandExt},
+    os::unix::{
+        fs::{OpenOptionsExt, PermissionsExt},
+        process::CommandExt,
+    },
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::OnceLock,
@@ -34,14 +37,18 @@ fn executable(name: &str) -> Option<PathBuf> {
 
 /// Query installed apps, not permission overrides or stale data left after uninstall.
 fn flatpaks() -> Vec<String> {
-    if executable("flatpak").is_none() { return Vec::new(); }
+    if executable("flatpak").is_none() {
+        return Vec::new();
+    }
     command::run("flatpak", &["list".into(), "--app".into(), "--columns=application".into()])
         .map(|list| list.lines().map(|s| s.trim().to_owned()).collect())
         .unwrap_or_default()
 }
 
 fn flatpak_target(installed: &[String], id: &str) -> Option<Target> {
-    if !installed.iter().any(|app| app == id) { return None; }
+    if !installed.iter().any(|app| app == id) {
+        return None;
+    }
     Some(Target::Program { path: executable("flatpak")?, args: vec!["run".into(), id.into()] })
 }
 
@@ -49,15 +56,15 @@ fn flatpak_target(installed: &[String], id: &str) -> Option<Target> {
 /// are interpreted and no user config or launcher is executed during discovery.
 pub fn detected_programs() -> Vec<(&'static str, Target)> {
     let installed = flatpaks();
-    [
-        ("Heroic Games Launcher", "heroic", HEROIC),
-        ("Lutris", "lutris", LUTRIS),
-    ].into_iter().filter_map(|(label, name, id)| {
-        let target = executable(name)
-            .map(|path| Target::Program { path, args: Vec::new() })
-            .or_else(|| flatpak_target(&installed, id))?;
-        Some((label, target))
-    }).collect()
+    [("Heroic Games Launcher", "heroic", HEROIC), ("Lutris", "lutris", LUTRIS)]
+        .into_iter()
+        .filter_map(|(label, name, id)| {
+            let target = executable(name)
+                .map(|path| Target::Program { path, args: Vec::new() })
+                .or_else(|| flatpak_target(&installed, id))?;
+            Some((label, target))
+        })
+        .collect()
 }
 
 // Match the exact commands returned by discovery. For example, a custom
@@ -74,7 +81,9 @@ fn icon_names(target: &Target, resolve: impl Fn(&str) -> Option<PathBuf>) -> Opt
                 ("flatpak", [run, app]) if run == "run" => (app.as_str(), true),
                 _ => return None,
             };
-            if resolve(name).as_deref() != Some(path.as_path()) { return None; }
+            if resolve(name).as_deref() != Some(path.as_path()) {
+                return None;
+            }
             command
         }
     };
@@ -84,7 +93,9 @@ fn icon_names(target: &Target, resolve: impl Fn(&str) -> Option<PathBuf>) -> Opt
         LUTRIS => ["lutris.png", "net.lutris.Lutris.png"],
         _ => return None,
     };
-    if flatpak { names.reverse(); }
+    if flatpak {
+        names.reverse();
+    }
     Some(names)
 }
 
@@ -93,20 +104,26 @@ fn icon_roots(home: Option<PathBuf>, data: Option<PathBuf>, dirs: Option<OsStrin
     let data = data.filter(|p| p.is_absolute()).or_else(|| local.clone());
     let mut roots = Vec::new();
     let mut add = |path: PathBuf| {
-        if !roots.contains(&path) { roots.push(path); }
+        if !roots.contains(&path) {
+            roots.push(path);
+        }
     };
     if let Some(data) = data {
         add(data.clone());
         add(data.join("flatpak/exports/share"));
     }
-    if let Some(local) = local { add(local.join("flatpak/exports/share")); }
+    if let Some(local) = local {
+        add(local.join("flatpak/exports/share"));
+    }
     let dirs = dirs.unwrap_or_default();
     let mut system = env::split_paths(&dirs).filter(|p| p.is_absolute()).take(32).peekable();
     if system.peek().is_none() {
         add("/usr/local/share".into());
         add("/usr/share".into());
     }
-    for path in system { add(path); }
+    for path in system {
+        add(path);
+    }
     add("/var/lib/flatpak/exports/share".into());
     roots
 }
@@ -114,19 +131,26 @@ fn icon_roots(home: Option<PathBuf>, data: Option<PathBuf>, dirs: Option<OsStrin
 fn bounded_png(path: &Path) -> bool {
     // Flatpak exports are symlinks. Inspect the opened file and never block on
     // a FIFO. Leave image decoding to GPUI after checking the PNG envelope.
-    let Ok(mut file) = File::options().read(true).custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY).open(path)
-        else { return false };
+    let Ok(mut file) = File::options().read(true).custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY).open(path) else {
+        return false;
+    };
     let Ok(info) = file.metadata() else { return false };
-    if !info.is_file() || !(57..=4 * 1024 * 1024).contains(&info.len()) { return false; }
+    if !info.is_file() || !(57..=4 * 1024 * 1024).contains(&info.len()) {
+        return false;
+    }
     let mut header = [0; 29];
     if file.read_exact(&mut header).is_err() || &header[..16] != b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR" {
         return false;
     }
     let dimension = |offset: usize| u32::from_be_bytes(header[offset..offset + 4].try_into().unwrap());
     let mut end = [0; 12];
-    (1..=1024).contains(&dimension(16)) && (1..=1024).contains(&dimension(20))
-        && header[26] == 0 && header[27] == 0 && header[28] <= 1
-        && file.seek(SeekFrom::End(-12)).is_ok() && file.read_exact(&mut end).is_ok()
+    (1..=1024).contains(&dimension(16))
+        && (1..=1024).contains(&dimension(20))
+        && header[26] == 0
+        && header[27] == 0
+        && header[28] <= 1
+        && file.seek(SeekFrom::End(-12)).is_ok()
+        && file.read_exact(&mut end).is_ok()
         && &end == b"\0\0\0\0IEND\xaeB\x60\x82"
 }
 
@@ -155,11 +179,13 @@ fn find_icon(roots: &[PathBuf], names: [&str; 2]) -> Option<PathBuf> {
 pub fn icon(target: &Target) -> Option<PathBuf> {
     static ROOTS: OnceLock<Vec<PathBuf>> = OnceLock::new();
     let names = icon_names(target, executable)?;
-    let roots = ROOTS.get_or_init(|| icon_roots(
-        env::var_os("HOME").map(PathBuf::from),
-        env::var_os("XDG_DATA_HOME").map(PathBuf::from),
-        env::var_os("XDG_DATA_DIRS"),
-    ));
+    let roots = ROOTS.get_or_init(|| {
+        icon_roots(
+            env::var_os("HOME").map(PathBuf::from),
+            env::var_os("XDG_DATA_HOME").map(PathBuf::from),
+            env::var_os("XDG_DATA_DIRS"),
+        )
+    });
     find_icon(roots, names)
 }
 
@@ -172,8 +198,8 @@ struct SteamInstall {
 
 fn find_root(home: &Path, xdg: Option<&Path>, flatpak: bool) -> Option<PathBuf> {
     let base = if flatpak { home.join(".var/app").join(STEAM) } else { home.to_owned() };
-    let data = if flatpak { Some(base.join("data/Steam")) }
-        else { xdg.filter(|p| p.is_absolute()).map(|p| p.join("Steam")) };
+    let data =
+        if flatpak { Some(base.join("data/Steam")) } else { xdg.filter(|p| p.is_absolute()).map(|p| p.join("Steam")) };
     [base.join(".steam/root"), base.join(".steam/steam"), base.join(".local/share/Steam")]
         .into_iter()
         .chain(data)
@@ -187,9 +213,13 @@ fn steam() -> Option<SteamInstall> {
     let home = env::var_os("HOME").map(PathBuf::from).filter(|p| p.is_absolute());
     let xdg = env::var_os("XDG_DATA_HOME").map(PathBuf::from);
     let root = |flatpak| home.as_deref().and_then(|h| find_root(h, xdg.as_deref(), flatpak));
-    let native = ["steam", "steam-runtime", "steam-native"].into_iter().find_map(executable)
+    let native = ["steam", "steam-runtime", "steam-native"]
+        .into_iter()
+        .find_map(executable)
         .map(|program| SteamInstall { program, flatpak: false, root: root(false) });
-    if native.as_ref().is_some_and(|s| s.root.is_some()) { return native; }
+    if native.as_ref().is_some_and(|s| s.root.is_some()) {
+        return native;
+    }
     if let Some(program) = executable("flatpak") {
         let data = root(true);
         if (native.is_none() || data.is_some()) && flatpaks().iter().any(|id| id == STEAM) {
@@ -199,13 +229,19 @@ fn steam() -> Option<SteamInstall> {
     native
 }
 
-pub fn steam_available() -> bool { steam().is_some() }
-pub fn steam_dir() -> Option<PathBuf> { steam()?.root }
+pub fn steam_available() -> bool {
+    steam().is_some()
+}
+pub fn steam_dir() -> Option<PathBuf> {
+    steam()?.root
+}
 
 impl SteamInstall {
     fn command(&self, game: Option<u32>) -> Command {
         let mut cmd = Command::new(&self.program);
-        if self.flatpak { cmd.args(["run", STEAM]); }
+        if self.flatpak {
+            cmd.args(["run", STEAM]);
+        }
         match game {
             Some(id) => cmd.arg(format!("steam://rungameid/{id}")),
             None => cmd.arg("steam://open/bigpicture"),
@@ -228,7 +264,9 @@ struct GameLog {
 impl GameLog {
     fn follow(root: &Path, id: u32) -> Option<Self> {
         let path = root.join("logs/gameprocess_log.txt");
-        if !path.is_file() { return None; }
+        if !path.is_file() {
+            return None;
+        }
         let mut file = File::open(path).ok()?;
         file.seek(SeekFrom::End(0)).ok()?;
         Some(Self {
@@ -243,18 +281,28 @@ impl GameLog {
     fn ended(&mut self) -> bool {
         // Never load the full file, or expose commands and arguments in the diagnostic report.
         let Ok(bytes) = self.file.by_ref().take(64 * 1024).read_to_end(&mut self.partial) else { return false };
-        if bytes == 0 { return false; }
+        if bytes == 0 {
+            return false;
+        }
         let mut consumed = 0;
         for line in self.partial.split_inclusive(|b| *b == b'\n') {
-            if !line.ends_with(b"\n") { break; }
+            if !line.ends_with(b"\n") {
+                break;
+            }
             consumed += line.len();
             let text = String::from_utf8_lossy(line);
             let Some((_, message)) = text.trim_end().split_once("] ") else { continue };
-            if message.starts_with(self.start.as_str()) { self.started = true; }
-            if self.started && message == self.end { return true; }
+            if message.starts_with(self.start.as_str()) {
+                self.started = true;
+            }
+            if self.started && message == self.end {
+                return true;
+            }
         }
         self.partial.drain(..consumed);
-        if self.partial.len() >= 64 * 1024 { self.partial.clear(); }
+        if self.partial.len() >= 64 * 1024 {
+            self.partial.clear();
+        }
         false
     }
 }
@@ -287,8 +335,13 @@ pub fn launch(target: &Target) -> Result<Running, String> {
     };
     // Ctrl+C in our terminal must reach only the session. A Steam instance can
     // outlive us, and the program may itself spawn games that we do not own.
-    let child = cmd.process_group(0).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
-        .spawn().map_err(|e| format!("launch: {e}"))?;
+    let child = cmd
+        .process_group(0)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("launch: {e}"))?;
     Ok(Running { child: Some(child), watch })
 }
 
@@ -302,9 +355,13 @@ impl Running {
                 self.watch = Watch::Ended;
                 return Err(format!("launcher: {status}"));
             }
-            if matches!(self.watch, Watch::Program) { self.watch = Watch::Ended; }
+            if matches!(self.watch, Watch::Program) {
+                self.watch = Watch::Ended;
+            }
         }
-        if let Watch::Steam(Some(log)) = &mut self.watch && log.ended() {
+        if let Watch::Steam(Some(log)) = &mut self.watch
+            && log.ended()
+        {
             self.watch = Watch::Ended;
         }
         Ok(matches!(self.watch, Watch::Ended))
@@ -341,13 +398,19 @@ impl Running {
 }
 
 impl Drop for Running {
-    fn drop(&mut self) { self.reap(); }
+    fn drop(&mut self) {
+        self.reap();
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{fs, io::Write, time::{Duration, Instant}};
+    use std::{
+        fs,
+        io::Write,
+        time::{Duration, Instant},
+    };
 
     fn temp(label: &str) -> PathBuf {
         env::temp_dir().join(format!("cm-launch-{label}-{}", std::process::id()))
@@ -356,9 +419,12 @@ mod tests {
     #[test]
     fn icons_require_the_detected_program_and_exact_arguments() {
         let resolve = |name: &str| Some(Path::new("/usr/bin").join(name));
-        let names = |path: &str, args: &[&str]| icon_names(&Target::Program {
-            path: path.into(), args: args.iter().map(|a| a.to_string()).collect(),
-        }, resolve);
+        let names = |path: &str, args: &[&str]| {
+            icon_names(
+                &Target::Program { path: path.into(), args: args.iter().map(|a| a.to_string()).collect() },
+                resolve,
+            )
+        };
         assert_eq!(names("/usr/bin/heroic", &[]).unwrap()[0], "heroic.png");
         assert_eq!(names("/usr/bin/lutris", &[]).unwrap()[0], "lutris.png");
         assert_eq!(names("/usr/bin/flatpak", &["run", HEROIC]).unwrap()[0], "com.heroicgameslauncher.hgl.png");
@@ -391,7 +457,9 @@ mod tests {
         let local = data.join("icons/hicolor/256x256/apps/steam.png");
         let exported = flatpak.join("icons/hicolor/128x128/apps/com.valvesoftware.Steam.png");
         let pixmap = system.join("pixmaps/steam.png");
-        for file in [&local, &exported, &pixmap] { fs::create_dir_all(file.parent().unwrap()).unwrap(); }
+        for file in [&local, &exported, &pixmap] {
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+        }
         fs::write(&pixmap, PNG).unwrap();
         assert_eq!(find_icon(&roots, names), Some(pixmap.clone()));
         std::os::unix::fs::symlink(&pixmap, &exported).unwrap();
@@ -463,7 +531,9 @@ mod tests {
         let deadline = Instant::now() + Duration::from_secs(3);
         while Instant::now() < deadline {
             let done = running.finished()?;
-            if done || running.child.is_none() { return Ok(done); }
+            if done || running.child.is_none() {
+                return Ok(done);
+            }
             std::thread::sleep(Duration::from_millis(10));
         }
         panic!("child exit timeout");
@@ -472,7 +542,8 @@ mod tests {
     #[test]
     fn program_arguments_remain_literal_and_launch_failures_propagate() {
         let literal = "an argument with spaces, $HOME and ;";
-        let ok = Target::Program { path: "/usr/bin/test".into(), args: vec![literal.into(), "=".into(), literal.into()] };
+        let ok =
+            Target::Program { path: "/usr/bin/test".into(), args: vec![literal.into(), "=".into(), literal.into()] };
         let mut session = launch(&ok).unwrap();
         assert_eq!(poll_exit(&mut session), Ok(true));
         assert!(session.child.is_none());

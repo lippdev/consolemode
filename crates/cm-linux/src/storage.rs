@@ -1,5 +1,7 @@
 //! XDG preferences and durable state. A user can recover a session even if the
 //! configuration file has become unreadable in the meantime.
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde_json::Value;
 use std::{
     env,
     fs::{self, DirBuilder, File, OpenOptions},
@@ -10,8 +12,6 @@ use std::{
     },
     path::{Path, PathBuf},
 };
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use serde_json::Value;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -40,7 +40,8 @@ impl Paths {
     pub fn discover() -> io::Result<Self> {
         let home = absolute("HOME");
         let base = |name, fallback: &str| {
-            absolute(name).or_else(|| home.as_ref().map(|p| p.join(fallback)))
+            absolute(name)
+                .or_else(|| home.as_ref().map(|p| p.join(fallback)))
                 .ok_or_else(|| io::Error::other("Missing HOME and XDG directory"))
         };
         let state = base("XDG_STATE_HOME", ".local/state")?.join("consolemode");
@@ -64,19 +65,31 @@ impl Paths {
         let mut value: Value = read_json(&self.config)?.unwrap_or_else(|| serde_json::json!({}));
         let _: Settings = serde_json::from_value(value.clone())?;
         let fields = value.as_object_mut().ok_or_else(|| io::Error::other("Expected a settings object"))?;
-        if let Value::Object(new) = serde_json::to_value(settings)? { fields.extend(new); }
+        if let Value::Object(new) = serde_json::to_value(settings)? {
+            fields.extend(new);
+        }
         write_json(&self.config, &value)
     }
 
-    pub(crate) fn journal(&self) -> PathBuf { self.state.join("session.json") }
+    pub(crate) fn journal(&self) -> PathBuf {
+        self.state.join("session.json")
+    }
 
-    pub fn recovery_pending(&self) -> bool { self.journal().try_exists().unwrap_or(true) }
+    pub fn recovery_pending(&self) -> bool {
+        self.journal().try_exists().unwrap_or(true)
+    }
 
     pub(crate) fn lock(&self) -> io::Result<File> {
         private_dir(&self.state)?;
         // An advisory lock dies with the process, including on SIGKILL. The inode stays put.
-        let lock = OpenOptions::new().create(true).truncate(false).read(true).write(true)
-            .mode(0o600).custom_flags(libc::O_NOFOLLOW).open(self.state.join("session.lock"))?;
+        let lock = OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW)
+            .open(self.state.join("session.lock"))?;
         lock.try_lock().map_err(io::Error::from)?;
         Ok(lock)
     }
@@ -104,7 +117,9 @@ pub(crate) struct Control {
 }
 
 impl Drop for Control {
-    fn drop(&mut self) { let _ = fs::remove_file(&self.path); }
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.path);
+    }
 }
 
 fn private_dir(path: &Path) -> io::Result<()> {
@@ -123,10 +138,14 @@ pub(crate) fn read_json<T: DeserializeOwned>(path: &Path) -> io::Result<Option<T
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(e),
     };
-    if !file.metadata()?.is_file() { return Err(io::Error::other("Expected a regular file")); }
+    if !file.metadata()?.is_file() {
+        return Err(io::Error::other("Expected a regular file"));
+    }
     let mut bytes = Vec::new();
     file.take((1 << 20) + 1).read_to_end(&mut bytes)?;
-    if bytes.len() > 1 << 20 { return Err(io::Error::other("File too large")); }
+    if bytes.len() > 1 << 20 {
+        return Err(io::Error::other("File too large"));
+    }
     Ok(Some(serde_json::from_slice(&bytes)?))
 }
 
@@ -134,7 +153,9 @@ pub(crate) fn write_json(path: &Path, value: &impl Serialize) -> io::Result<()> 
     let directory = path.parent().ok_or_else(|| io::Error::other("Missing parent directory"))?;
     private_dir(directory)?;
     let bytes = serde_json::to_vec_pretty(value)?;
-    if bytes.len() > 1 << 20 { return Err(io::Error::other("File too large")); }
+    if bytes.len() > 1 << 20 {
+        return Err(io::Error::other("File too large"));
+    }
     // An abrupt shutdown can leave a temporary file from a recycled PID.
     // Never truncate or remove a file that was not created by this writer.
     let mut attempt = 0;
@@ -152,7 +173,9 @@ pub(crate) fn write_json(path: &Path, value: &impl Serialize) -> io::Result<()> 
         fs::rename(&tmp, path)?;
         File::open(directory)?.sync_all()
     })();
-    if result.is_err() { let _ = fs::remove_file(tmp); }
+    if result.is_err() {
+        let _ = fs::remove_file(tmp);
+    }
     result
 }
 
@@ -166,7 +189,8 @@ mod tests {
         fs::create_dir(&root).unwrap();
         let paths = Paths { config: root.join("settings.json"), state: root.join("state"), socket: root.join("cmd") };
         assert_eq!(paths.load().unwrap(), Settings::default());
-        let mut cfg = Settings { display:"DP-1".into(), exclusive:true, sink:"usb".into(), mode:"3840x2160@120".into() };
+        let mut cfg =
+            Settings { display: "DP-1".into(), exclusive: true, sink: "usb".into(), mode: "3840x2160@120".into() };
         let orphan = paths.config.with_extension(format!("tmp-{}-0", std::process::id()));
         fs::write(&orphan, b"unfinished").unwrap();
         fs::write(&paths.config, br#"{"future":123}"#).unwrap();

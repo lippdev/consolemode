@@ -38,8 +38,7 @@ fn drain(pipe: &mut impl Read, data: &mut Vec<u8>, limit: usize) -> Result<(), S
 
 fn run_with_timeout(program: &str, args: &[String], limit: Duration) -> Result<String, String> {
     let mut cmd = Command::new(program);
-    cmd.args(args).env("LC_ALL", "C")
-        .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    cmd.args(args).env("LC_ALL", "C").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let parent = std::process::id();
     // Do not leave a delayed configuration helper behind the recovery guard.
     // This applies only to these bounded device commands, never to games or Steam.
@@ -73,7 +72,9 @@ fn run_with_timeout(program: &str, args: &[String], limit: Duration) -> Result<S
                 }
                 return String::from_utf8(stdout).map_err(|e| e.to_string());
             }
-            if Instant::now() >= deadline { return Err("command timed out".to_string()); }
+            if Instant::now() >= deadline {
+                return Err("command timed out".to_string());
+            }
             std::thread::sleep(Duration::from_millis(10));
         }
     })();
@@ -93,8 +94,11 @@ mod tests {
         let args = ["%s".to_owned(), "value with spaces; $HOME".to_owned()];
         assert_eq!(run("/usr/bin/printf", &args).unwrap(), args[1]);
         assert!(run("/usr/bin/false", &[]).is_err());
-        assert!(run_with_timeout("/usr/bin/sleep", &["60".into()], Duration::from_millis(50))
-            .unwrap_err().contains("timed out"));
+        assert!(
+            run_with_timeout("/usr/bin/sleep", &["60".into()], Duration::from_millis(50))
+                .unwrap_err()
+                .contains("timed out")
+        );
     }
 
     #[test]

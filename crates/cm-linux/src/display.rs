@@ -81,8 +81,11 @@ struct Mode {
 impl Mode {
     fn new(id: String, width: u32, height: u32, hz: f64) -> Result<Self, String> {
         // Xvfb and some virtual monitors report a zero refresh rate.
-        if !(1..=65535).contains(&width) || !(1..=65535).contains(&height)
-            || !(0.0..=10000.0).contains(&hz) || !valid_name(&id) {
+        if !(1..=65535).contains(&width)
+            || !(1..=65535).contains(&height)
+            || !(0.0..=10000.0).contains(&hz)
+            || !valid_name(&id)
+        {
             return Err("Invalid display mode".into());
         }
         Ok(Self { id, width, height, millihz: (hz * 1000.).round() as u32 })
@@ -91,7 +94,9 @@ impl Mode {
     fn hz(&self) -> String {
         let whole = self.millihz / 1000;
         let fraction = self.millihz % 1000;
-        if fraction == 0 { return whole.to_string(); }
+        if fraction == 0 {
+            return whole.to_string();
+        }
         format!("{whole}.{fraction:03}").trim_end_matches('0').to_owned()
     }
 
@@ -106,21 +111,23 @@ impl Mode {
 
 // In particular, neither flags nor dots separating kscreen-doctor operations are allowed.
 fn valid_name(value: &str) -> bool {
-    !value.is_empty() && value.len() <= 128 && !value.starts_with('-')
+    !value.is_empty()
+        && value.len() <= 128
+        && !value.starts_with('-')
         && value.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_:".contains(&b))
 }
 
 impl Head {
     fn matches(&self, live: &Self) -> bool {
-        self.active == live.active && (!self.active || (
-            self.priority == live.priority && self.x == live.x && self.y == live.y
+        self.active == live.active
+            && (!self.active
+                || (self.priority == live.priority && self.x == live.x && self.y == live.y
                 && self.rotation == live.rotation && (self.scale - live.scale).abs() < 0.0001
                 // Preserve the native ID when two modes advertise the same
                 // dimensions and refresh. Only a unique replacement is safe.
                 && self.resolve(live).is_ok_and(|wanted| {
                     live.mode.as_ref().is_some_and(|current| current.id == wanted.id)
-                })
-        ))
+                })))
     }
 
     // The selector is data only. Only the identifier from the live monitor
@@ -159,7 +166,8 @@ impl Backend {
     fn detect(session: &str, desktop: &str, wayland: bool, x11: bool) -> Result<Self, String> {
         // DISPLAY is normally set on Wayland too. Never address Xwayland as real outputs.
         if session.eq_ignore_ascii_case("wayland") || wayland {
-            if wayland && desktop.split(':').any(|d| d.eq_ignore_ascii_case("kde") || d.eq_ignore_ascii_case("plasma")) {
+            if wayland && desktop.split(':').any(|d| d.eq_ignore_ascii_case("kde") || d.eq_ignore_ascii_case("plasma"))
+            {
                 return Ok(Self::KScreen);
             }
         } else if x11 && (session.is_empty() || session.eq_ignore_ascii_case("x11")) {
@@ -194,28 +202,38 @@ pub fn snapshot() -> Result<Layout, String> {
 
 impl Layout {
     pub fn outputs(&self) -> Vec<Output> {
-        self.heads.iter().map(|h| {
-            let mut label = h.name.clone();
-            if let Some(m) = &h.mode {
-                label.push_str(&format!(" · {}×{}", m.width, m.height));
-                if m.millihz != 0 {
-                    label.push_str(&format!(" · {} Hz", m.hz()));
+        self.heads
+            .iter()
+            .map(|h| {
+                let mut label = h.name.clone();
+                if let Some(m) = &h.mode {
+                    label.push_str(&format!(" · {}×{}", m.width, m.height));
+                    if m.millihz != 0 {
+                        label.push_str(&format!(" · {} Hz", m.hz()));
+                    }
                 }
-            }
-            Output { id: h.name.clone(), label, active: h.active, primary: h.active && h.priority == 1 }
-        }).collect()
+                Output { id: h.name.clone(), label, active: h.active, primary: h.active && h.priority == 1 }
+            })
+            .collect()
     }
 
     /// A saved preference is independent of compositor-local mode IDs. Don't
     /// offer an unknown rate or a timing that refers to multiple native modes.
     pub fn available_modes(&self, target: &str) -> Vec<(String, String)> {
-        let Some(head) = self.head(target) else { return Vec::new(); };
+        let Some(head) = self.head(target) else {
+            return Vec::new();
+        };
         let mut modes: Vec<_> = head.modes.iter().filter(|m| m.millihz != 0).collect();
         modes.sort_unstable_by_key(|m| std::cmp::Reverse((m.width, m.height, m.millihz)));
-        modes.chunk_by(|a, b| a.same_as(b)).filter_map(|group| {
-            let [m] = group else { return None; };
-            Some((m.key(), format!("{} × {} · {} Hz", m.width, m.height, m.hz())))
-        }).collect()
+        modes
+            .chunk_by(|a, b| a.same_as(b))
+            .filter_map(|group| {
+                let [m] = group else {
+                    return None;
+                };
+                Some((m.key(), format!("{} × {} · {} Hz", m.width, m.height, m.hz())))
+            })
+            .collect()
     }
 
     pub fn backend(&self) -> &'static str {
@@ -248,7 +266,9 @@ impl Layout {
         mode: &str,
         before_change: impl FnOnce() -> Result<(), String>,
     ) -> Result<(), String> {
-        if Backend::current()? != self.backend { return Err("Display backend changed".into()); }
+        if Backend::current()? != self.backend {
+            return Err("Display backend changed".into());
+        }
         self.apply_with(target, exclusive, mode, before_change, &mut super::command::run)
     }
 
@@ -263,7 +283,9 @@ impl Layout {
         self.validate()?;
         let desired = self.for_game(target, exclusive, mode)?;
         let live = self.backend.read(run)?;
-        if !self.matches(&live) { return Err("Display layout changed before launch".into()); }
+        if !self.matches(&live) {
+            return Err("Display layout changed before launch".into());
+        }
         live.check_selection(target, mode)?;
         live.transition_after(&desired, before_change, run)
     }
@@ -271,28 +293,28 @@ impl Layout {
     /// Rebuild the intended layout from the original snapshot. A game may not
     /// launch if a user or the compositor changed it during confirmation.
     pub fn verify_game(&self, target: &str, exclusive: bool, mode: &str) -> Result<(), String> {
-        if Backend::current()? != self.backend { return Err("Display backend changed".into()); }
+        if Backend::current()? != self.backend {
+            return Err("Display backend changed".into());
+        }
         self.verify_with(target, exclusive, mode, &mut super::command::run)
     }
 
-    fn verify_with(
-        &self,
-        target: &str,
-        exclusive: bool,
-        mode: &str,
-        run: &mut Run<'_>,
-    ) -> Result<(), String> {
+    fn verify_with(&self, target: &str, exclusive: bool, mode: &str, run: &mut Run<'_>) -> Result<(), String> {
         self.validate()?;
         let expected = self.for_game(target, exclusive, mode)?;
         let actual = self.backend.read(run)?;
         actual.check_selection(target, mode)?;
-        if !expected.matches(&actual) { return Err("Game display layout changed during confirmation".into()); }
+        if !expected.matches(&actual) {
+            return Err("Game display layout changed during confirmation".into());
+        }
         Ok(())
     }
 
     fn check_selection(&self, target: &str, mode: &str) -> Result<(), String> {
         let output = self.head(target).ok_or("Game display is not connected")?;
-        if !mode.is_empty() { output.selected_mode(mode)?; }
+        if !mode.is_empty() {
+            output.selected_mode(mode)?;
+        }
         Ok(())
     }
 
@@ -300,7 +322,9 @@ impl Layout {
     /// leaves the original snapshot available to retry after reconnecting the displays.
     pub fn restore(&self) -> Result<(), String> {
         self.validate()?;
-        if Backend::current()? != self.backend { return Err("Display backend changed".into()); }
+        if Backend::current()? != self.backend {
+            return Err("Display backend changed".into());
+        }
         let mut run = super::command::run;
         self.backend.read(&mut run)?.transition(self, &mut run)
     }
@@ -319,19 +343,27 @@ impl Layout {
         }
         let mut priorities = Vec::new();
         for (i, h) in self.heads.iter().enumerate() {
-            if !valid_name(&h.name) || h.name == "activeOutput" || h.name.starts_with("XWAYLAND")
-                || h.name.starts_with("0x") || h.name.bytes().all(|b| b.is_ascii_digit()) || h.priority > 100
+            if !valid_name(&h.name)
+                || h.name == "activeOutput"
+                || h.name.starts_with("XWAYLAND")
+                || h.name.starts_with("0x")
+                || h.name.bytes().all(|b| b.is_ascii_digit())
+                || h.priority > 100
                 || h.mode.as_ref().is_some_and(|m| !(1..=65535).contains(&m.width) || !(1..=65535).contains(&m.height))
                 || self.heads[..i].iter().any(|other| other.name == h.name)
                 || !(0.25..=8.0).contains(&h.scale)
-                || !(0..=65535).contains(&h.x) || !(0..=65535).contains(&h.y) {
+                || !(0..=65535).contains(&h.x)
+                || !(0..=65535).contains(&h.y)
+            {
                 return Err("Invalid or unsupported output metadata".into());
             }
             let mut ids = std::collections::HashSet::new();
             if h.modes.iter().any(|m| !ids.insert(&m.id)) {
                 return Err("Duplicate display mode identifier".into());
             }
-            if !h.active { continue; }
+            if !h.active {
+                continue;
+            }
             if let Some((width, height)) = self.framebuffer {
                 let (w, rows) = h.size();
                 if h.scale != 1. || h.x + w > width as i32 || h.y + rows > height as i32 {
@@ -352,7 +384,8 @@ impl Layout {
     }
 
     fn matches(&self, live: &Self) -> bool {
-        self.backend == live.backend && self.framebuffer == live.framebuffer
+        self.backend == live.backend
+            && self.framebuffer == live.framebuffer
             && self.active().count() == live.active().count()
             && self.active().all(|h| live.head(&h.name).is_some_and(|o| h.matches(o)))
     }
@@ -360,17 +393,20 @@ impl Layout {
     // Add the connector next to the rightmost output, without moving the existing
     // desktop. This also stages a handover when the two active sets are disjoint.
     fn extend(&mut self, name: &str, requested: Option<&Head>) -> Result<(), String> {
-        let (x, y) = self.active().map(|h| (h.x + h.size().0, h.y)).max()
-            .ok_or("No active display")?;
+        let (x, y) = self.active().map(|h| (h.x + h.size().0, h.y)).max().ok_or("No active display")?;
         let priority = if self.backend == Backend::KScreen { self.active().count() as u32 + 1 } else { 0 };
         let h = self.heads.iter_mut().find(|o| o.name == name).ok_or("Display disconnected")?;
-        if !h.can_toggle { return Err("Output cannot be enabled safely".into()); }
+        if !h.can_toggle {
+            return Err("Output cannot be enabled safely".into());
+        }
         if let Some(saved) = requested {
             h.mode = Some(saved.resolve(h)?.clone());
             h.rotation = saved.rotation;
             h.scale = saved.scale;
         }
-        if h.mode.is_none() { return Err("No preferred display mode".into()); }
+        if h.mode.is_none() {
+            return Err("No preferred display mode".into());
+        }
         h.active = true;
         h.x = x;
         h.y = y;
@@ -387,10 +423,14 @@ impl Layout {
         let mut desired = self.clone();
         let head = desired.heads.iter_mut().find(|h| h.name == target).ok_or("Game display is not connected")?;
         if !mode.is_empty() {
-            if !exclusive { return Err("A game mode requires exclusive output".into()); }
+            if !exclusive {
+                return Err("A game mode requires exclusive output".into());
+            }
             head.mode = Some(head.selected_mode(mode)?.clone());
         }
-        if !head.active { desired.extend(target, None)?; }
+        if !head.active {
+            desired.extend(target, None)?;
+        }
         let old_priority = desired.head(target).ok_or("Unknown output")?.priority;
         let mut framebuffer = None;
         for h in desired.heads.iter_mut().filter(|h| h.active) {
@@ -411,7 +451,9 @@ impl Layout {
                 h.priority += 1;
             }
         }
-        if exclusive && self.backend == Backend::Xrandr { desired.framebuffer = framebuffer; }
+        if exclusive && self.backend == Backend::Xrandr {
+            desired.framebuffer = framebuffer;
+        }
         desired.validate()?;
         Ok(desired)
     }
@@ -420,11 +462,15 @@ impl Layout {
         // Never turn off an unknown display that was plugged in during play.
         for h in self.active() {
             let to = desired.head(&h.name).ok_or("A new active output appeared")?;
-            if !to.active && !h.can_toggle { return Err("Output cannot be disabled".into()); }
+            if !to.active && !h.can_toggle {
+                return Err("Output cannot be disabled".into());
+            }
         }
         for h in desired.active() {
             let live = self.head(&h.name).ok_or_else(|| format!("Reconnect {}", h.name))?;
-            if !live.active && !live.can_toggle { return Err("Cannot reactivate display".into()); }
+            if !live.active && !live.can_toggle {
+                return Err("Cannot reactivate display".into());
+            }
             h.resolve(live)?;
         }
         match self.backend {
@@ -443,7 +489,9 @@ impl Layout {
         before_change: impl FnOnce() -> Result<(), String>,
         run: &mut Run<'_>,
     ) -> Result<(), String> {
-        if desired.matches(self) { return Ok(()); }
+        if desired.matches(self) {
+            return Ok(());
+        }
         let args = self.args(desired)?;
         if self.active().any(|h| desired.head(&h.name).is_some_and(|d| d.active)) {
             before_change()?;
@@ -464,9 +512,13 @@ impl Layout {
         run(self.backend(), &args)?;
         // A zero exit status does not mean the compositor accepted every change.
         for attempt in 0..6 {
-            if attempt > 0 { thread::sleep(Duration::from_millis(180)); }
+            if attempt > 0 {
+                thread::sleep(Duration::from_millis(180));
+            }
             let actual = self.backend.read(run)?;
-            if desired.matches(&actual) { return Ok(actual); }
+            if desired.matches(&actual) {
+                return Ok(actual);
+            }
         }
         Err("The display server did not confirm the requested layout".into())
     }

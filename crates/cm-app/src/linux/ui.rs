@@ -3,16 +3,23 @@
 
 mod view;
 
-use std::{path::{Path, PathBuf}, sync::mpsc::Sender, time::{Duration, Instant}};
+use std::{
+    path::{Path, PathBuf},
+    sync::mpsc::Sender,
+    time::{Duration, Instant},
+};
 
 use cm_linux::launcher::Target;
 use futures::StreamExt;
 use gpui::{
-    AnyWindowHandle, App, Bounds, Context, FocusHandle, KeyDownEvent, TitlebarOptions,
-    Window, WindowBounds, WindowDecorations, WindowOptions, prelude::*, px, size,
+    AnyWindowHandle, App, Bounds, Context, FocusHandle, KeyDownEvent, TitlebarOptions, Window, WindowBounds,
+    WindowDecorations, WindowOptions, prelude::*, px, size,
 };
 
-use super::{Card, Choice, Command, Event, Model, Settings, input::{self, Input, Key}};
+use super::{
+    Card, Choice, Command, Event, Model, Settings,
+    input::{self, Input, Key},
+};
 use crate::i18n::t;
 
 const APP_ID: &str = "io.github.lippdev.ConsoleMode";
@@ -25,55 +32,71 @@ pub fn run(fullscreen: bool, quit_after: Option<u64>) {
         cm_ui::set_theme(2);
         cx.set_app_identity(APP_ID, "Console Mode");
         let display = cx.primary_display();
-        let width = display.as_ref().map(|d| {
-            let area = d.bounds().size;
-            (area.width * 0.8).min(area.height * 0.8 * 16. / 9.)
-        }).unwrap_or(px(1280.));
+        let width = display
+            .as_ref()
+            .map(|d| {
+                let area = d.bounds().size;
+                (area.width * 0.8).min(area.height * 0.8 * 16. / 9.)
+            })
+            .unwrap_or(px(1280.));
         let bounds = Bounds::centered(display.as_ref().map(|d| d.id()), size(width, width * 9. / 16.), cx);
         let options = WindowOptions {
-            window_bounds: Some(if fullscreen { WindowBounds::Fullscreen(bounds) } else { WindowBounds::Windowed(bounds) }),
+            window_bounds: Some(if fullscreen {
+                WindowBounds::Fullscreen(bounds)
+            } else {
+                WindowBounds::Windowed(bounds)
+            }),
             window_min_size: Some(size(px(640.), px(360.))),
             window_decorations: Some(WindowDecorations::Server),
             titlebar: Some(TitlebarOptions { title: Some("Console Mode".into()), ..Default::default() }),
             app_id: Some(APP_ID.into()),
             ..Default::default()
         };
-        let window = cx.open_window(options, |window, cx| {
-            let panel = cx.new(|cx| Panel::new(window.window_handle(), playing, cx));
-            panel.read(cx).focus.clone().focus(window, cx);
-            let weak = panel.downgrade();
-            window.on_window_should_close(cx, move |_, cx| {
-                // We quit explicitly, after any outstanding desktop work completes.
-                weak.update(cx, |panel, cx| panel.request_quit(cx)).is_err()
-            });
-            panel
-        }).expect("Não foi possível abrir a janela do Console Mode");
+        let window = cx
+            .open_window(options, |window, cx| {
+                let panel = cx.new(|cx| Panel::new(window.window_handle(), playing, cx));
+                panel.read(cx).focus.clone().focus(window, cx);
+                let weak = panel.downgrade();
+                window.on_window_should_close(cx, move |_, cx| {
+                    // We quit explicitly, after any outstanding desktop work completes.
+                    weak.update(cx, |panel, cx| panel.request_quit(cx)).is_err()
+                });
+                panel
+            })
+            .expect("Não foi possível abrir a janela do Console Mode");
         cx.activate(true);
         cx.spawn(async move |cx| {
             while let Some(input) = inputs.next().await {
-                if window.update(cx, |panel, window, cx| match input {
-                    Input::Connected { name, playstation } => {
-                        panel.controller = Some(name);
-                        panel.playstation = playstation;
-                        cx.notify();
-                    }
-                    Input::Disconnected => {
-                        panel.controller = None;
-                        panel.playstation = false;
-                        cx.notify();
-                    }
-                    Input::Press(key) if accepts_pad(key, window.is_window_active(), panel.phase) => {
-                        panel.press(key, window, cx);
-                    }
-                    _ => {}
-                }).is_err() { break; }
+                if window
+                    .update(cx, |panel, window, cx| match input {
+                        Input::Connected { name, playstation } => {
+                            panel.controller = Some(name);
+                            panel.playstation = playstation;
+                            cx.notify();
+                        }
+                        Input::Disconnected => {
+                            panel.controller = None;
+                            panel.playstation = false;
+                            cx.notify();
+                        }
+                        Input::Press(key) if accepts_pad(key, window.is_window_active(), panel.phase) => {
+                            panel.press(key, window, cx);
+                        }
+                        _ => {}
+                    })
+                    .is_err()
+                {
+                    break;
+                }
             }
-        }).detach();
+        })
+        .detach();
         if let Some(seconds) = quit_after {
             cx.spawn(async move |cx| {
                 cx.background_executor().timer(Duration::from_secs(seconds)).await;
                 let _ = window.update(cx, |panel, _, cx| panel.request_quit(cx));
-            }).detach();
+            })
+            .detach();
         }
     });
 }
@@ -100,7 +123,14 @@ fn accepts_pad(key: Key, focused: bool, phase: Phase) -> bool {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Row { Display, Exclusive, Mode, Sound, Scan, Save }
+enum Row {
+    Display,
+    Exclusive,
+    Mode,
+    Sound,
+    Scan,
+    Save,
+}
 
 const ROWS: [Row; 6] = [Row::Display, Row::Exclusive, Row::Mode, Row::Sound, Row::Scan, Row::Save];
 
@@ -134,7 +164,11 @@ impl Card {
     }
 }
 
-enum LibraryChange { Refresh, Add(PathBuf), Remove(PathBuf) }
+enum LibraryChange {
+    Refresh,
+    Add(PathBuf),
+    Remove(PathBuf),
+}
 
 impl LibraryChange {
     fn apply(self) -> Result<(Model, Option<PathBuf>), String> {
@@ -142,8 +176,14 @@ impl LibraryChange {
         // activation from Home after the portal and this write have finished.
         let added = match self {
             Self::Refresh => None,
-            Self::Add(path) => { super::add_program(path.clone())?; Some(path) }
-            Self::Remove(path) => { super::remove_program(path)?; None }
+            Self::Add(path) => {
+                super::add_program(path.clone())?;
+                Some(path)
+            }
+            Self::Remove(path) => {
+                super::remove_program(path)?;
+                None
+            }
         };
         Ok((super::load(), added))
     }
@@ -152,19 +192,30 @@ impl LibraryChange {
 impl Model {
     // Home always starts with Welcome. The final tile belongs to the UI and
     // can never be passed to the session engine as a real launcher.
-    fn add_index(&self) -> usize { self.cards.len() + 1 }
+    fn add_index(&self) -> usize {
+        self.cards.len() + 1
+    }
 
     fn refreshed_selection(&self, old: Option<&Model>, index: usize, added: Option<&Path>) -> usize {
         if let Some(path) = added {
             // Choosing an already detected native launcher just selects that
             // existing card. It remains protected from the Remove action.
-            return self.cards.iter().position(|card| matches!(&card.target,
-                Target::Program { path: candidate, args } if candidate.as_path() == path && args.is_empty()))
+            return self
+                .cards
+                .iter()
+                .position(|card| {
+                    matches!(&card.target,
+                Target::Program { path: candidate, args } if candidate.as_path() == path && args.is_empty())
+                })
                 .map_or_else(|| self.add_index(), |i| i + 1);
         }
         let Some(old) = old else { return 0 };
-        if index == old.add_index() { return self.add_index(); }
-        index.checked_sub(1).and_then(|i| old.cards.get(i))
+        if index == old.add_index() {
+            return self.add_index();
+        }
+        index
+            .checked_sub(1)
+            .and_then(|i| old.cards.get(i))
             .and_then(|card| self.cards.iter().position(|new| new.custom == card.custom && new.target == card.target))
             .map_or(0, |i| i + 1)
     }
@@ -174,7 +225,9 @@ impl Model {
     }
 
     fn mode_choices(&self, settings: &Settings) -> &[Choice] {
-        if !settings.exclusive || !self.has_screen(settings) { return &[]; }
+        if !settings.exclusive || !self.has_screen(settings) {
+            return &[];
+        }
         self.modes.get(&settings.display).map(Vec::as_slice).unwrap_or_default()
     }
 
@@ -192,7 +245,9 @@ impl Model {
 
     fn cycle_mode(&self, settings: &mut Settings, forward: bool) {
         let modes = self.mode_choices(settings);
-        if !modes.is_empty() { settings.mode = cycle(&settings.mode, modes, forward); }
+        if !modes.is_empty() {
+            settings.mode = cycle(&settings.mode, modes, forward);
+        }
     }
 }
 
@@ -220,9 +275,23 @@ struct Panel {
 impl Panel {
     fn new(window: AnyWindowHandle, playing: input::Playing, cx: &mut Context<Self>) -> Self {
         let mut panel = Self {
-            focus: cx.focus_handle(), window, model: None, selected: 0, previous: 0, transition: 0, wheel: 0.,
-            draft: None, row: Row::Display, phase: Phase::Loading, commands: None,
-            playing, controller: None, playstation: false, notice: None, quitting: false, first_paint: true,
+            focus: cx.focus_handle(),
+            window,
+            model: None,
+            selected: 0,
+            previous: 0,
+            transition: 0,
+            wheel: 0.,
+            draft: None,
+            row: Row::Display,
+            phase: Phase::Loading,
+            commands: None,
+            playing,
+            controller: None,
+            playstation: false,
+            notice: None,
+            quitting: false,
+            first_paint: true,
         };
         panel.refresh(cx);
         panel
@@ -241,17 +310,24 @@ impl Panel {
                 match result {
                     Ok((model, added)) => {
                         eprintln!("Linux: library ready");
-                        panel.selected = model.refreshed_selection(panel.model.as_ref(), panel.selected, added.as_deref());
+                        panel.selected =
+                            model.refreshed_selection(panel.model.as_ref(), panel.selected, added.as_deref());
                         panel.previous = panel.selected;
                         panel.notice = model.warning.clone();
                         panel.model = Some(model);
                     }
-                    Err(e) => { panel.notice = Some(e); panel.quitting = false; }
+                    Err(e) => {
+                        panel.notice = Some(e);
+                        panel.quitting = false;
+                    }
                 }
-                if panel.quitting { cx.quit(); }
+                if panel.quitting {
+                    cx.quit();
+                }
                 cx.notify();
             });
-        }).detach();
+        })
+        .detach();
         cx.notify();
     }
 
@@ -264,7 +340,9 @@ impl Panel {
     }
 
     fn removable(&self) -> Option<&Path> {
-        if self.draft.is_some() { return None; }
+        if self.draft.is_some() {
+            return None;
+        }
         self.card(self.selected)?.custom_path()
     }
 
@@ -272,29 +350,44 @@ impl Panel {
         let picking = Phase::Picking(Instant::now());
         self.phase = picking;
         let selection = cx.prompt_for_paths(gpui::PathPromptOptions {
-            files: true, directories: false, multiple: false, prompt: Some(t("Adicionar app").into()),
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some(t("Adicionar app").into()),
         });
         cx.spawn(async move |this, cx| {
             let result = selection.await;
             let _ = this.update(cx, |panel, cx| {
                 // Ignore late portal responses after cancellation or window close.
-                if panel.phase != picking || panel.quitting { return; }
+                if panel.phase != picking || panel.quitting {
+                    return;
+                }
                 panel.phase = Phase::Ready;
                 match result {
                     Ok(Ok(Some(mut paths))) if paths.len() == 1 => {
                         panel.update_library(LibraryChange::Add(paths.remove(0)), cx);
                     }
                     Ok(Ok(None)) => {}
-                    _ => panel.notice = Some(t("O seletor de arquivos está indisponível. Verifique o portal do ambiente gráfico.").into()),
+                    _ => {
+                        panel.notice = Some(
+                            t("O seletor de arquivos está indisponível. Verifique o portal do ambiente gráfico.")
+                                .into(),
+                        )
+                    }
                 }
                 cx.notify();
             });
-        }).detach();
+        })
+        .detach();
     }
 
     fn select(&mut self, selected: usize, cx: &mut Context<Self>) {
-        if self.phase != Phase::Ready || self.draft.is_some() { return; }
-        if selected == self.selected || self.model.as_ref().is_none_or(|m| selected > m.add_index()) { return; }
+        if self.phase != Phase::Ready || self.draft.is_some() {
+            return;
+        }
+        if selected == self.selected || self.model.as_ref().is_none_or(|m| selected > m.add_index()) {
+            return;
+        }
         self.previous = self.selected;
         self.selected = selected;
         self.transition += 1;
@@ -310,12 +403,15 @@ impl Panel {
                     cx.notify();
                 }
             });
-        }).detach();
+        })
+        .detach();
         cx.notify();
     }
 
     fn edit(&mut self, on: bool, cx: &mut Context<Self>) {
-        if self.phase != Phase::Ready { return; }
+        if self.phase != Phase::Ready {
+            return;
+        }
         self.draft = self.model.as_ref().filter(|_| on).map(|m| m.settings.clone());
         self.row = Row::Display;
         self.notice = None;
@@ -353,20 +449,29 @@ impl Panel {
                             m.settings = settings;
                         }
                         panel.notice = Some(t("Tudo pronto").into());
-                        if panel.quitting { cx.quit(); }
+                        if panel.quitting {
+                            cx.quit();
+                        }
                     }
-                    Err(e) => { panel.notice = Some(e); panel.quitting = false; }
+                    Err(e) => {
+                        panel.notice = Some(e);
+                        panel.quitting = false;
+                    }
                 }
                 cx.notify();
             });
-        }).detach();
+        })
+        .detach();
     }
 
     fn launch(&mut self, cx: &mut Context<Self>) {
         let (Some(m), Some(card)) = (&self.model, self.card(self.selected)) else { return };
         let mut session = match super::start(m.settings.clone(), card.target.clone()) {
             Ok(session) => session,
-            Err(e) => { self.notice = Some(e); return; }
+            Err(e) => {
+                self.notice = Some(e);
+                return;
+            }
         };
         self.commands = Some(session.commands);
         self.phase = Phase::Starting;
@@ -379,20 +484,28 @@ impl Panel {
                 let Ok(phase) = this.update(cx, |panel, cx| {
                     panel.handle_event(event, cx);
                     panel.phase
-                }) else { return };
+                }) else {
+                    return;
+                };
                 if running && phase == Phase::Running {
                     let _ = cx.update_window(window, |_, window, _| window.minimize_window());
                 } else if reveal && phase != Phase::Restoring {
                     let _ = cx.update_window(window, |_, window, _| window.activate_window());
                 }
-                if done { return; }
+                if done {
+                    return;
+                }
             }
             // The worker disappeared without acknowledging recovery.
             let _ = this.update(cx, |panel, cx| {
-                panel.handle_event(Event::Finished(Err(t("Reabra o Console Mode para concluir a restauração da sessão").into())), cx);
+                panel.handle_event(
+                    Event::Finished(Err(t("Reabra o Console Mode para concluir a restauração da sessão").into())),
+                    cx,
+                );
             });
             let _ = cx.update_window(window, |_, window, _| window.activate_window());
-        }).detach();
+        })
+        .detach();
         cx.notify();
     }
 
@@ -405,9 +518,14 @@ impl Panel {
                 match result {
                     Ok(()) => {
                         self.notice = Some(t("Sessão encerrada").into());
-                        if self.quitting { cx.quit(); }
+                        if self.quitting {
+                            cx.quit();
+                        }
                     }
-                    Err(e) => { self.quitting = false; self.notice = Some(e); }
+                    Err(e) => {
+                        self.quitting = false;
+                        self.notice = Some(e);
+                    }
                 }
             }
             // A close or Cancel can be queued before the worker finishes probing.
@@ -418,13 +536,21 @@ impl Panel {
                 cx.spawn(async move |this, cx| {
                     for _ in 0..CONFIRM_SECONDS {
                         cx.background_executor().timer(Duration::from_secs(1)).await;
-                        if !this.update(cx, |panel, cx| {
-                            if panel.phase != Phase::Confirm(since) { return false; }
-                            cx.notify();
-                            true
-                        }).unwrap_or(false) { return; }
+                        if !this
+                            .update(cx, |panel, cx| {
+                                if panel.phase != Phase::Confirm(since) {
+                                    return false;
+                                }
+                                cx.notify();
+                                true
+                            })
+                            .unwrap_or(false)
+                        {
+                            return;
+                        }
                     }
-                }).detach();
+                })
+                .detach();
             }
             Event::Running => {
                 self.playing.set(true);
@@ -436,7 +562,9 @@ impl Panel {
     }
 
     fn stop(&mut self, cx: &mut Context<Self>) {
-        if self.phase == Phase::Restoring { return; }
+        if self.phase == Phase::Restoring {
+            return;
+        }
         if let Some(tx) = &self.commands {
             self.phase = Phase::Restoring;
             let _ = tx.send(Command::Stop);
@@ -457,21 +585,29 @@ impl Panel {
             return self.request_quit(cx);
         }
         let key = match event.keystroke.key.as_str() {
-            "left" => Key::Left, "right" => Key::Right, "up" => Key::Up, "down" => Key::Down,
+            "left" => Key::Left,
+            "right" => Key::Right,
+            "up" => Key::Up,
+            "down" => Key::Down,
             "enter" | "space" => Key::Accept,
             "escape" | "backspace" => Key::Back,
             "delete" => Key::Remove,
             "tab" | "pageup" | "pagedown" => Key::Tab,
-            "f5" => Key::Refresh, "f11" => Key::Fullscreen,
+            "f5" => Key::Refresh,
+            "f11" => Key::Fullscreen,
             _ => return,
         };
         // Holding Enter while the display switches must never confirm it.
-        if event.is_held && !matches!(key, Key::Left | Key::Right | Key::Up | Key::Down) { return; }
+        if event.is_held && !matches!(key, Key::Left | Key::Right | Key::Up | Key::Down) {
+            return;
+        }
         self.press(key, window, cx);
     }
 
     fn press(&mut self, key: Key, window: &mut Window, cx: &mut Context<Self>) {
-        if key == Key::Fullscreen { return window.toggle_fullscreen(); }
+        if key == Key::Fullscreen {
+            return window.toggle_fullscreen();
+        }
         match self.phase {
             Phase::Loading | Phase::Saving | Phase::Restoring => return,
             Phase::Picking(_) | Phase::ConfirmRemoval => {
@@ -486,11 +622,15 @@ impl Panel {
                 return;
             }
             Phase::Starting | Phase::Running | Phase::Confirm(_) => {
-                if matches!(key, Key::Back | Key::ExitSession) { self.stop(cx); }
+                if matches!(key, Key::Back | Key::ExitSession) {
+                    self.stop(cx);
+                }
                 if let (Key::Accept, Phase::Confirm(since)) = (key, self.phase) {
                     if since.elapsed().as_secs() < CONFIRM_SECONDS {
                         self.phase = Phase::Starting;
-                        if let Some(tx) = &self.commands { let _ = tx.send(Command::Confirm); }
+                        if let Some(tx) = &self.commands {
+                            let _ = tx.send(Command::Confirm);
+                        }
                         cx.notify();
                     }
                 }
@@ -508,7 +648,9 @@ impl Panel {
             Key::Back if window.is_fullscreen() => window.toggle_fullscreen(),
             Key::Up | Key::Down if self.draft.is_some() => self.row = self.row.step(key == Key::Down),
             Key::Left | Key::Right if self.draft.is_some() => {
-                if !matches!(self.row, Row::Save | Row::Scan) { self.change(self.row, key == Key::Right, cx); }
+                if !matches!(self.row, Row::Save | Row::Scan) {
+                    self.change(self.row, key == Key::Right, cx);
+                }
             }
             Key::Accept if self.draft.is_some() => self.change(self.row, true, cx),
             Key::Left => self.select(self.selected.saturating_sub(1), cx),
@@ -535,7 +677,10 @@ mod tests {
                 ("DP-1".into(), vec![choice("2560x1440@165"), choice("1920x1080@59.94")]),
                 ("HDMI-A-1".into(), vec![choice("3840x2160@120")]),
             ]),
-            settings: Settings::default(), sinks: Vec::new(), warning: None, backend: "KScreen".into(),
+            settings: Settings::default(),
+            sinks: Vec::new(),
+            warning: None,
+            backend: "KScreen".into(),
         }
     }
 
@@ -548,7 +693,9 @@ mod tests {
         let path = Path::new("/games/My app");
         let program = || Target::Program { path: path.to_owned(), args: Vec::new() };
         assert_eq!(test_card(program(), true).custom_path(), Some(path));
-        for protected in [test_card(program(), false), test_card(Target::Steam, false), test_card(Target::Game(42), true)] {
+        for protected in
+            [test_card(program(), false), test_card(Target::Steam, false), test_card(Target::Game(42), true)]
+        {
             assert!(protected.custom_path().is_none());
         }
         assert!(accepts_pad(Key::Remove, true, Phase::Ready));
@@ -564,7 +711,8 @@ mod tests {
         let mut after = screens();
         let path = Path::new("/games/My app");
         let program = Target::Program { path: path.to_owned(), args: Vec::new() };
-        after.cards = vec![test_card(Target::Steam, false), test_card(program, true), test_card(Target::Game(42), false)];
+        after.cards =
+            vec![test_card(Target::Steam, false), test_card(program, true), test_card(Target::Game(42), false)];
         assert_eq!(before.add_index(), 3);
         assert_eq!(after.add_index(), 4);
         for (old, expected) in [(0, 0), (1, 1), (2, 3), (3, 4)] {
@@ -618,9 +766,8 @@ mod tests {
     #[test]
     fn disconnected_devices_or_obsolete_timings_never_select_a_substitute() {
         let mut model = screens();
-        let mut draft = Settings {
-            display: "DP-1".into(), exclusive: true, mode: "1920x1080@50".into(), ..Settings::default()
-        };
+        let mut draft =
+            Settings { display: "DP-1".into(), exclusive: true, mode: "1920x1080@50".into(), ..Settings::default() };
         model.cycle_mode(&mut draft, true);
         assert!(draft.mode.is_empty());
         model.screens.clear(); // Simulate a stale modes cache after hot-unplug.

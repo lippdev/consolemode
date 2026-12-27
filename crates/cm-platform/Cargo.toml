@@ -9,13 +9,13 @@ license.workspace = true
 [dependencies]
 gpui.workspace = true
 image.workspace = true
-raw-window-handle.workspace = true
-url = "2.5"
-cm-core.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 cm-linux.workspace = true
 
 [target.'cfg(windows)'.dependencies]
+raw-window-handle.workspace = true
+url = "2.5"
+cm-core.workspace = true
 winreg.workspace = true
 windows = { workspace = true, features = ["ApplicationModel", "Foundation", "Management_Deployment", "Win32_Networking_WinHttp", "Win32_System_Registry", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_WinRT", "Win32_UI_Shell_Common", "Win32_Security_Cryptography"] }

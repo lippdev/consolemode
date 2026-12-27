@@ -1,7 +1,11 @@
 //! A list of explicit user choices, separate from session settings. Never launch
 //! while scanning or importing. A missing drive must not break other launchers.
-use std::{io, os::unix::fs::PermissionsExt, path::{Path, PathBuf}};
 use serde::{Deserialize, Serialize};
+use std::{
+    io,
+    os::unix::fs::PermissionsExt,
+    path::{Path, PathBuf},
+};
 
 use crate::storage::{Paths, read_json, write_json};
 
@@ -12,8 +16,7 @@ struct Programs {
 }
 
 fn valid_path(path: &Path) -> bool {
-    path.is_absolute() && path.file_name().is_some()
-        && path.to_str().is_some_and(|s| !s.chars().any(char::is_control))
+    path.is_absolute() && path.file_name().is_some() && path.to_str().is_some_and(|s| !s.chars().any(char::is_control))
 }
 
 pub(crate) fn executable(path: &Path) -> bool {
@@ -21,7 +24,9 @@ pub(crate) fn executable(path: &Path) -> bool {
 }
 
 impl Paths {
-    fn programs_file(&self) -> PathBuf { self.config.with_file_name("applications.json") }
+    fn programs_file(&self) -> PathBuf {
+        self.config.with_file_name("applications.json")
+    }
 
     pub fn programs(&self) -> io::Result<Vec<PathBuf>> {
         let entries = read_json::<Programs>(&self.programs_file())?.unwrap_or_default().paths;
@@ -37,8 +42,12 @@ impl Paths {
         }
         let _lock = self.lock()?;
         let mut paths = self.programs()?;
-        if paths.contains(&path) { return Ok(()); }
-        if paths.len() == 128 { return Err(io::Error::other("Launcher limit reached")); }
+        if paths.contains(&path) {
+            return Ok(());
+        }
+        if paths.len() == 128 {
+            return Err(io::Error::other("Launcher limit reached"));
+        }
         paths.push(path);
         write_json(&self.programs_file(), &Programs { paths })
     }
@@ -49,7 +58,9 @@ impl Paths {
         let mut paths = self.programs()?;
         let original = paths.len();
         paths.retain(|p| p != path);
-        if paths.len() == original { return Err(io::ErrorKind::NotFound.into()); }
+        if paths.len() == original {
+            return Err(io::ErrorKind::NotFound.into());
+        }
         write_json(&self.programs_file(), &Programs { paths })
     }
 }
@@ -72,7 +83,7 @@ mod tests {
         fs::set_permissions(&app, fs::Permissions::from_mode(0o700)).unwrap();
         paths.add_program(app.clone()).unwrap();
         paths.add_program(app.clone()).unwrap();
-        assert_eq!(paths.programs().unwrap(), [app.clone()]);
+        assert_eq!(paths.programs().unwrap().as_slice(), std::slice::from_ref(&app));
         paths.remove_program(&app).unwrap();
         assert!(paths.programs().unwrap().is_empty());
         assert_eq!(fs::read(&app).unwrap(), b"test");

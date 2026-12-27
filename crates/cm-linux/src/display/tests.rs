@@ -54,18 +54,27 @@ fn plasma_preserves_rotated_fractional_layout_and_refresh_after_a_crash() {
     assert!(game.matches(&live));
     let saved = persisted(&desktop);
     let args = live.args(&saved).unwrap();
-    for arg in ["output.DP-1.enable", "output.DP-1.mode.13", "output.DP-1.rotation.left",
-                "output.DP-1.scale.1.25", "output.HDMI-A-1.position.1152,0", "output.HDMI-A-1.priority.2"] {
+    for arg in [
+        "output.DP-1.enable",
+        "output.DP-1.mode.13",
+        "output.DP-1.rotation.left",
+        "output.DP-1.scale.1.25",
+        "output.HDMI-A-1.position.1152,0",
+        "output.HDMI-A-1.priority.2",
+    ] {
         assert!(args.iter().any(|s| s == arg), "{args:?}");
     }
     assert!(!args.iter().any(|s| s.contains(".hdr") || s.contains(".vrr")));
     let mut writes = 0;
     live.transition(&saved, &mut |program, args| {
         assert_eq!(program, "kscreen-doctor");
-        if args == ["-j"] { return Ok(PLASMA.into()); }
+        if args == ["-j"] {
+            return Ok(PLASMA.into());
+        }
         writes += 1;
         Ok(String::new())
-    }).unwrap();
+    })
+    .unwrap();
     assert_eq!(writes, 1);
 }
 
@@ -84,21 +93,29 @@ fn enabling_a_sleeping_tv_requires_verified_extension_before_disabling_the_deskt
 
     let mut changes = Vec::new();
     let journaled = std::cell::Cell::new(false);
-    desktop.apply_with("HDMI-A-1", true, "", || {
-        assert!(!journaled.replace(true));
-        Ok(())
-    }, &mut |_, args| {
-        if args == ["-j"] {
-            return Ok(match changes.len() {
-                0 => off.to_string(),
-                1 => PLASMA.to_owned(),
-                _ => exclusive.to_string(),
-            });
-        }
-        assert!(journaled.get(), "cannot change displays before persisting");
-        changes.push(args.to_vec());
-        Ok(String::new())
-    }).unwrap();
+    desktop
+        .apply_with(
+            "HDMI-A-1",
+            true,
+            "",
+            || {
+                assert!(!journaled.replace(true));
+                Ok(())
+            },
+            &mut |_, args| {
+                if args == ["-j"] {
+                    return Ok(match changes.len() {
+                        0 => off.to_string(),
+                        1 => PLASMA.to_owned(),
+                        _ => exclusive.to_string(),
+                    });
+                }
+                assert!(journaled.get(), "cannot change displays before persisting");
+                changes.push(args.to_vec());
+                Ok(String::new())
+            },
+        )
+        .unwrap();
     assert_eq!(changes.len(), 2);
     assert!(changes[0].contains(&"output.HDMI-A-1.enable".to_owned()));
     assert!(changes[0].contains(&"output.HDMI-A-1.position.1152,0".to_owned()));
@@ -108,12 +125,18 @@ fn enabling_a_sleeping_tv_requires_verified_extension_before_disabling_the_deskt
 
     // Driver silently ignored the enable request. Never send the second command.
     let mut writes = 0;
-    assert!(desktop.apply_with("HDMI-A-1", true, "", || Ok(()), &mut |_, args| {
-        if args == ["-j"] { return Ok(off.to_string()); }
-        writes += 1;
-        assert!(!args.iter().any(|a| a.ends_with(".disable")));
-        Ok(String::new())
-    }).is_err());
+    assert!(
+        desktop
+            .apply_with("HDMI-A-1", true, "", || Ok(()), &mut |_, args| {
+                if args == ["-j"] {
+                    return Ok(off.to_string());
+                }
+                writes += 1;
+                assert!(!args.iter().any(|a| a.ends_with(".disable")));
+                Ok(String::new())
+            })
+            .is_err()
+    );
     assert_eq!(writes, 1);
 }
 
@@ -122,10 +145,14 @@ fn plasma_rejects_stale_or_unsupported_changes_without_sending_commands() {
     let original = read(Backend::KScreen, PLASMA).unwrap();
     let mut changed = plasma();
     changed["outputs"][0]["currentModeId"] = "2".into();
-    assert!(original.apply_with("HDMI-A-1", true, "", || panic!("stale layout"), &mut |_, args| {
-        assert_eq!(args, ["-j"]);
-        Ok(changed.to_string())
-    }).is_err());
+    assert!(
+        original
+            .apply_with("HDMI-A-1", true, "", || panic!("stale layout"), &mut |_, args| {
+                assert_eq!(args, ["-j"]);
+                Ok(changed.to_string())
+            })
+            .is_err()
+    );
     let mut virtual_screen = plasma();
     virtual_screen["outputs"][0].as_object_mut().unwrap().remove("enabled");
     let virtual_screen = read(Backend::KScreen, &virtual_screen.to_string()).unwrap();
@@ -162,10 +189,16 @@ fn preflight_skips_unchanged_layouts_and_aborts_on_journal_failure() {
     };
     desktop.apply_with("DP-1", false, "", || panic!("unchanged layout"), &mut probe_only).unwrap();
     assert_eq!(reads.get(), 1);
-    let failure = desktop.apply_with("HDMI-A-1", true, "", || {
-        assert_eq!(reads.get(), 2, "validate before persisting");
-        Err("journal unavailable".to_string())
-    }, &mut probe_only);
+    let failure = desktop.apply_with(
+        "HDMI-A-1",
+        true,
+        "",
+        || {
+            assert_eq!(reads.get(), 2, "validate before persisting");
+            Err("journal unavailable".to_string())
+        },
+        &mut probe_only,
+    );
     assert_eq!(failure.unwrap_err(), "journal unavailable");
 }
 
@@ -200,10 +233,13 @@ fn plasma_priority_only_keeps_enabled_displays_and_does_not_reset_mode() {
 #[test]
 fn timing_choices_preserve_precision_and_hide_unknown_or_ambiguous_modes() {
     let desktop = read(Backend::KScreen, PLASMA).unwrap();
-    assert_eq!(desktop.available_modes("HDMI-A-1"), vec![
-        ("3840x2160@119.88".to_string(), "3840 × 2160 · 119.88 Hz".to_string()),
-        ("3840x2160@59.94".to_string(), "3840 × 2160 · 59.94 Hz".to_string()),
-    ]);
+    assert_eq!(
+        desktop.available_modes("HDMI-A-1"),
+        vec![
+            ("3840x2160@119.88".to_string(), "3840 × 2160 · 119.88 Hz".to_string()),
+            ("3840x2160@59.94".to_string(), "3840 × 2160 · 59.94 Hz".to_string()),
+        ]
+    );
     assert_eq!(desktop.available_modes("DP-1")[0].0, "2560x1440@164.998");
     assert_eq!(desktop.available_modes("DP-1")[1].0, "2560x1440@60");
     assert!(desktop.available_modes("DP-2").is_empty());
@@ -214,11 +250,14 @@ fn timing_choices_preserve_precision_and_hide_unknown_or_ambiguous_modes() {
     let screen = read(Backend::KScreen, &duplicate.to_string()).unwrap();
     assert_eq!(screen.available_modes("HDMI-A-1").len(), 1);
     assert!(screen.for_game("HDMI-A-1", true, "3840x2160@59.94").is_err());
-    assert!(desktop.apply_with("HDMI-A-1", true, "3840x2160@59.94", || panic!("ambiguous"),
-        &mut |_, args| {
-            assert_eq!(args, ["-j"]);
-            Ok(duplicate.to_string())
-        }).is_err());
+    assert!(
+        desktop
+            .apply_with("HDMI-A-1", true, "3840x2160@59.94", || panic!("ambiguous"), &mut |_, args| {
+                assert_eq!(args, ["-j"]);
+                Ok(duplicate.to_string())
+            })
+            .is_err()
+    );
 
     let virtual_screen = read(Backend::Xrandr, &X11.replace("59.94Hz", "0.00Hz")).unwrap();
     assert_eq!(virtual_screen.available_modes("HDMI-1").len(), 1);
@@ -250,9 +289,13 @@ fn only_a_known_exclusive_mode_can_reach_the_display_command() {
         (true, "3840x2160@59.94.output.DP-1.disable"),
         (true, "--primary"),
     ] {
-        assert!(desktop.apply_with("HDMI-A-1", exclusive, key,
-            || panic!("cannot persist invalid mode"),
-            &mut |_, _| panic!("no commands for invalid mode")).is_err());
+        assert!(
+            desktop
+                .apply_with("HDMI-A-1", exclusive, key, || panic!("cannot persist invalid mode"), &mut |_, _| panic!(
+                    "no commands for invalid mode"
+                ))
+                .is_err()
+        );
     }
 }
 
@@ -269,15 +312,17 @@ fn plasma_rechecks_timing_after_confirmation_and_restores_actual_original_rate()
     applied["outputs"][1]["pos"]["x"] = 0.into();
     applied["outputs"][1]["priority"] = 0.into();
     let mut written = false;
-    desktop.apply_with("HDMI-A-1", true, key, || Ok(()), &mut |_, args| {
-        if args == ["-j"] {
-            return Ok(if written { applied.to_string() } else { before.to_string() });
-        }
-        assert!(args.iter().any(|s| s == "output.HDMI-A-1.mode.17"));
-        assert!(!args.iter().any(|s| s.contains(key)));
-        written = true;
-        Ok(String::new())
-    }).unwrap();
+    desktop
+        .apply_with("HDMI-A-1", true, key, || Ok(()), &mut |_, args| {
+            if args == ["-j"] {
+                return Ok(if written { applied.to_string() } else { before.to_string() });
+            }
+            assert!(args.iter().any(|s| s == "output.HDMI-A-1.mode.17"));
+            assert!(!args.iter().any(|s| s.contains(key)));
+            written = true;
+            Ok(String::new())
+        })
+        .unwrap();
     assert!(written);
     let verify = |data: &serde_json::Value| {
         desktop.verify_with("HDMI-A-1", true, key, &mut |_, args| {
@@ -298,12 +343,15 @@ fn plasma_rechecks_timing_after_confirmation_and_restores_actual_original_rate()
 
 #[test]
 fn xrandr_exclusive_resolution_updates_framebuffer_and_restores_nonpreferred_mode() {
-    let data = X11.replace("HDMI-2 disconnected", concat!(
-        "  1280x720 (0x53) 148.500MHz +HSync +VSync\n",
-        "        h: width 1280 start 1390 end 1430 total 1650 skew 0 clock 90.00KHz\n",
-        "        v: height 720 start 725 end 730 total 750 clock 120.00Hz\n",
+    let data = X11.replace(
         "HDMI-2 disconnected",
-    ));
+        concat!(
+            "  1280x720 (0x53) 148.500MHz +HSync +VSync\n",
+            "        h: width 1280 start 1390 end 1430 total 1650 skew 0 clock 90.00KHz\n",
+            "        v: height 720 start 725 end 730 total 750 clock 120.00Hz\n",
+            "HDMI-2 disconnected",
+        ),
+    );
     let desktop = read(Backend::Xrandr, &data).unwrap();
     let game = desktop.for_game("HDMI-1", true, "1280x720@120").unwrap();
     let apply = desktop.args(&game).unwrap();
@@ -326,7 +374,10 @@ fn xrandr_restores_xids_geometry_rotation_and_implicit_primary() {
     let args = desktop.args(&game).unwrap();
     assert_eq!(args, ["--fb", "1080x1920", "--output", "HDMI-1", "--off"]);
     let back = game.args(&persisted(&desktop)).unwrap();
-    assert_eq!(back, ["--fb", "3000x1920", "--output", "HDMI-1", "--mode", "0x52", "--rotate", "normal", "--pos", "1080x0"]);
+    assert_eq!(
+        back,
+        ["--fb", "3000x1920", "--output", "HDMI-1", "--mode", "0x52", "--rotate", "normal", "--pos", "1080x0"]
+    );
 
     let no_primary = read(Backend::Xrandr, &X11.replace(" connected primary ", " connected ")).unwrap();
     let game = no_primary.for_game("HDMI-1", true, "").unwrap();

@@ -1,15 +1,18 @@
 //! A single user session with a write-ahead recovery file. The renderer never owns
 //! the desktop, and no executable name, launch argument or command enters recovery.
+use serde::{Deserialize, Serialize};
 use std::{
     fs::{self, File},
     io::{self, Read, Write},
     os::unix::{net::UnixDatagram, process::CommandExt},
     process::{Child, Command as Process, Stdio},
-    sync::{atomic::{AtomicBool, Ordering}, mpsc::{Receiver, TryRecvError}},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc::{Receiver, TryRecvError},
+    },
     thread,
     time::{Duration, Instant},
 };
-use serde::{Deserialize, Serialize};
 
 use crate::{
     audio,
@@ -21,14 +24,28 @@ use crate::{
 pub const CONFIRM_TIMEOUT: Duration = Duration::from_secs(15);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Command { Confirm, Stop }
+pub enum Command {
+    Confirm,
+    Stop,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Phase { Confirm, Running, Restoring }
+pub enum Phase {
+    Confirm,
+    Running,
+    Restoring,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Problem {
-    Busy, Profile, Display, Audio, Launch, SteamMissing, Unconfirmed, Restore,
+    Busy,
+    Profile,
+    Display,
+    Audio,
+    Launch,
+    SteamMissing,
+    Unconfirmed,
+    Restore,
 }
 
 type Result<T> = std::result::Result<T, Problem>;
@@ -50,7 +67,9 @@ static ENDING: AtomicBool = AtomicBool::new(false);
 /// The CLI can be terminated from a shortcut or interactive terminal. The GUI
 /// closes through its own stop handler and has the same fallback watchdog.
 pub fn handle_terminal_signals() {
-    extern "C" fn mark_ending(_: libc::c_int) { ENDING.store(true, Ordering::Relaxed); }
+    extern "C" fn mark_ending(_: libc::c_int) {
+        ENDING.store(true, Ordering::Relaxed);
+    }
     // SAFETY: an extern C signal handler which only writes a lock-free atomic flag.
     unsafe {
         libc::signal(libc::SIGTERM, mark_ending as *const () as libc::sighandler_t);
@@ -61,13 +80,18 @@ pub fn handle_terminal_signals() {
 pub fn send(paths: &Paths, command: Command) -> io::Result<()> {
     let socket = UnixDatagram::unbound()?;
     socket.set_nonblocking(true)?;
-    let message: &[u8] = match command { Command::Confirm => b"confirm", Command::Stop => b"stop" };
+    let message: &[u8] = match command {
+        Command::Confirm => b"confirm",
+        Command::Stop => b"stop",
+    };
     socket.send_to(message, &paths.socket)?;
     Ok(())
 }
 
 fn poll(control: &Control, commands: &Receiver<Command>) -> Option<Command> {
-    if ENDING.load(Ordering::Relaxed) { return Some(Command::Stop); }
+    if ENDING.load(Ordering::Relaxed) {
+        return Some(Command::Stop);
+    }
     match commands.try_recv() {
         Ok(command) => return Some(command),
         Err(TryRecvError::Disconnected) => return Some(Command::Stop),
@@ -98,25 +122,32 @@ impl Journal {
         if settings.exclusive && settings.display.is_empty() || !settings.mode.is_empty() && !settings.exclusive {
             return Err(Problem::Display);
         }
-        let display = if settings.display.is_empty() { None } else {
+        let display = if settings.display.is_empty() {
+            None
+        } else {
             let layout = display::snapshot().map_err(problem(Problem::Display))?;
-            if !layout.outputs().iter().any(|o| o.id == settings.display) { return Err(Problem::Display); }
+            if !layout.outputs().iter().any(|o| o.id == settings.display) {
+                return Err(Problem::Display);
+            }
             Some(layout)
         };
         // Hotplugging HDMI can change the default even without an explicit audio choice.
         let sink = if settings.sink.is_empty() && display.is_none() {
             None
         } else {
-            let default = audio::outputs().ok().and_then(|outputs| {
-                outputs.into_iter().find(|o| o.default).map(|o| o.id)
-            });
-            if default.is_none() && !settings.sink.is_empty() { return Err(Problem::Audio); }
+            let default =
+                audio::outputs().ok().and_then(|outputs| outputs.into_iter().find(|o| o.default).map(|o| o.id));
+            if default.is_none() && !settings.sink.is_empty() {
+                return Err(Problem::Audio);
+            }
             default
         };
         Ok(Self { version: 1, display, sink })
     }
 
-    fn empty(&self) -> bool { self.display.is_none() && self.sink.is_none() }
+    fn empty(&self) -> bool {
+        self.display.is_none() && self.sink.is_none()
+    }
 
     fn restore(&mut self, paths: &Paths) -> io::Result<()> {
         // Both steps must be attempted even when the first one fails. HDMI comes
@@ -159,7 +190,9 @@ fn recover_locked(paths: &Paths) -> io::Result<()> {
 }
 
 pub fn recover(paths: &Paths) -> Result<()> {
-    if !paths.recovery_pending() { return Ok(()); }
+    if !paths.recovery_pending() {
+        return Ok(());
+    }
     let _lock = paths.lock().map_err(state_error)?;
     recover_locked(paths).map_err(|e| problem(Problem::Restore)(e.to_string()))
 }
@@ -170,8 +203,12 @@ struct Watchdog(Child);
 
 impl Watchdog {
     fn arm() -> io::Result<Self> {
-        let mut child = Process::new(std::env::current_exe()?).arg("--recovery-guard")
-            .process_group(0).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null())
+        let mut child = Process::new(std::env::current_exe()?)
+            .arg("--recovery-guard")
+            .process_group(0)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
             .spawn()?;
         let mut ready = [0u8; 1];
         let mut pipe = child.stdout.take().expect("piped stdout");
@@ -180,7 +217,10 @@ impl Watchdog {
         if crate::command::nonblocking(&pipe).is_ok() {
             loop {
                 match pipe.read(&mut ready) {
-                    Ok(1) if ready == [1] => { connected = true; break; }
+                    Ok(1) if ready == [1] => {
+                        connected = true;
+                        break;
+                    }
                     Err(e) if e.kind() == io::ErrorKind::WouldBlock && Instant::now() < deadline => {
                         thread::sleep(Duration::from_millis(10));
                     }
@@ -197,7 +237,9 @@ impl Watchdog {
     }
 
     fn disarm(mut self) {
-        if let Some(mut pipe) = self.0.stdin.take() { let _ = pipe.write_all(&[1]); }
+        if let Some(mut pipe) = self.0.stdin.take() {
+            let _ = pipe.write_all(&[1]);
+        }
         let deadline = Instant::now() + Duration::from_secs(2);
         while Instant::now() < deadline {
             match self.0.try_wait() {
@@ -243,7 +285,9 @@ pub fn run(
     if matches!(target, Target::Steam | Target::Game(_)) && !launcher::steam_available() {
         return Err(Problem::SteamMissing);
     }
-    if let Target::Program { path, .. } = target && !crate::programs::executable(path) {
+    if let Target::Program { path, .. } = target
+        && !crate::programs::executable(path)
+    {
         return Err(Problem::Launch);
     }
     let control = paths.listen().map_err(state_error)?;
@@ -251,27 +295,40 @@ pub fn run(
     let watchdog = (!journal.empty()).then(Watchdog::arm).transpose().map_err(state_error)?;
     let mut persisted = false;
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        if poll(&control, &commands) == Some(Command::Stop) { return Ok(()); }
+        if poll(&control, &commands) == Some(Command::Stop) {
+            return Ok(());
+        }
         if let Some(layout) = &journal.display {
-            layout.apply_game(&settings.display, settings.exclusive, &settings.mode, || {
-                storage::write_json(&paths.journal(), &journal).map_err(|e| e.to_string())?;
-                persisted = true;
-                Ok(())
-            }).map_err(problem(Problem::Display))?;
+            layout
+                .apply_game(&settings.display, settings.exclusive, &settings.mode, || {
+                    storage::write_json(&paths.journal(), &journal).map_err(|e| e.to_string())?;
+                    persisted = true;
+                    Ok(())
+                })
+                .map_err(problem(Problem::Display))?;
             // A stale confirmation sent before the prompt must never approve a later mode.
             while let Some(cmd) = poll(&control, &commands) {
-                if cmd == Command::Stop { return Ok(()); }
+                if cmd == Command::Stop {
+                    return Ok(());
+                }
             }
             let deadline = Instant::now() + CONFIRM_TIMEOUT;
             notify(Phase::Confirm);
             loop {
                 let answer = poll(&control, &commands);
-                if answer == Some(Command::Stop) { return Ok(()); }
-                if Instant::now() >= deadline { return Err(Problem::Unconfirmed); }
-                if answer == Some(Command::Confirm) { break; }
+                if answer == Some(Command::Stop) {
+                    return Ok(());
+                }
+                if Instant::now() >= deadline {
+                    return Err(Problem::Unconfirmed);
+                }
+                if answer == Some(Command::Confirm) {
+                    break;
+                }
                 thread::sleep(Duration::from_millis(40));
             }
-            layout.verify_game(&settings.display, settings.exclusive, &settings.mode)
+            layout
+                .verify_game(&settings.display, settings.exclusive, &settings.mode)
                 .map_err(problem(Problem::Display))?;
         }
         if !settings.sink.is_empty() {
@@ -284,26 +341,35 @@ pub fn run(
             }
             audio::set_default(&settings.sink).map_err(problem(Problem::Audio))?;
         }
-        if poll(&control, &commands) == Some(Command::Stop) { return Ok(()); }
+        if poll(&control, &commands) == Some(Command::Stop) {
+            return Ok(());
+        }
         let mut running = launcher::launch(target).map_err(problem(Problem::Launch))?;
         notify(Phase::Running);
         loop {
-            if running.finished().map_err(problem(Problem::Launch))? { return Ok(()); }
+            if running.finished().map_err(problem(Problem::Launch))? {
+                return Ok(());
+            }
             if poll(&control, &commands) == Some(Command::Stop) {
                 return running.stop().map_err(problem(Problem::Launch));
             }
             thread::sleep(Duration::from_millis(100));
         }
-    })).unwrap_or(Err(Problem::Launch));
+    }))
+    .unwrap_or(Err(Problem::Launch));
     notify(Phase::Restoring);
     if let Some(guard) = watchdog {
         let restored = if persisted {
             journal.restore(paths).or_else(|_| {
-                if journal.empty() { return journal.persist_remaining(paths); }
+                if journal.empty() {
+                    return journal.persist_remaining(paths);
+                }
                 thread::sleep(Duration::from_millis(500));
                 journal.restore(paths)
             })
-        } else { Ok(()) };
+        } else {
+            Ok(())
+        };
         guard.disarm();
         restored.map_err(|e| problem(Problem::Restore)(e.to_string()))?;
     }
@@ -333,7 +399,8 @@ mod tests {
                 assert!(paths.lock().is_err());
                 send(&paths, Command::Stop).unwrap();
             }
-        }).unwrap();
+        })
+        .unwrap();
         drop(tx);
         assert_eq!(events, [Phase::Running, Phase::Restoring]);
         assert!(!paths.socket.exists() && !paths.recovery_pending());

@@ -310,7 +310,6 @@ mod tests {
     }
 
     /// Numbers, resolutions, rates and the like read the same everywhere.
-    #[cfg(windows)]
     fn is_symbolic(s: &str) -> bool {
         let rest = s.replace(['×', '%', '.', ',', ' '], "").replace("Hz", "").replace("FPS", "").replace("HDMI", "");
         rest.chars().all(|c| c.is_ascii_digit() || matches!(c, 'K' | 'p'))

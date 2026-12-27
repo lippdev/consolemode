@@ -1,7 +1,7 @@
 //! CLI flags deliberately mirror the GUI session. No shell interpolation,
 //! no saved command strings, and no guessing an exclusive display.
-use std::{env, process::ExitCode};
 use serde_json::json;
+use std::{env, process::ExitCode};
 
 use super::{Command, Paths, Phase, Problem, Settings, Target, inventory, message, mpsc, session, t, ui};
 
@@ -25,7 +25,9 @@ enum Action {
 }
 
 fn parse(argv: Vec<String>) -> Option<Action> {
-    if let [flag, file] = argv.as_slice() && std::path::Path::new(file).is_absolute() {
+    if let [flag, file] = argv.as_slice()
+        && std::path::Path::new(file).is_absolute()
+    {
         match flag.as_str() {
             "--add" => return Some(Action::Add(file.into())),
             "--remove" => return Some(Action::Remove(file.into())),
@@ -66,15 +68,21 @@ fn parse(argv: Vec<String>) -> Option<Action> {
             }
             "--run" if target.is_none() => {
                 let path = std::path::PathBuf::from(args.next()?);
-                if !path.is_absolute() { return None; }
+                if !path.is_absolute() {
+                    return None;
+                }
                 target = Some(Target::Program { path, args: args.collect() });
                 break;
             }
             _ => return None,
         }
     }
-    if settings.exclusive && settings.display.is_empty() { return None; }
-    if !settings.mode.is_empty() && !settings.exclusive { return None; }
+    if settings.exclusive && settings.display.is_empty() {
+        return None;
+    }
+    if !settings.mode.is_empty() && !settings.exclusive {
+        return None;
+    }
     let explicit = (settings != Settings::default()).then_some(settings);
     match target {
         Some(target) if !fullscreen && quit_after.is_none() => Some(Action::Launch(target, explicit)),
@@ -85,24 +93,27 @@ fn parse(argv: Vec<String>) -> Option<Action> {
 
 fn list() {
     let model = inventory(false);
-    let devices = |items: &[super::Choice]| items.iter()
-        .map(|o| json!({"id": o.id, "label": o.label})).collect::<Vec<_>>();
-    println!("{}", json!({
-        "version": env!("CARGO_PKG_VERSION"),
-        "language": crate::i18n::code(),
-        "backend": model.backend,
-        "settings": model.settings,
-        "screens": model.screens.iter().map(|screen| json!({
-            "id": screen.id, "label": screen.label,
-            "modes": devices(model.modes.get(&screen.id).map_or(&[], Vec::as_slice)),
-        })).collect::<Vec<_>>(),
-        "sinks": devices(&model.sinks),
-        "warning": model.warning,
-        "cards": model.cards.into_iter().map(|c| {
-            let app_id = match c.target { Target::Game(id) => Some(id), _ => None };
-            json!({"name": c.name, "app_id": app_id, "custom": c.custom})
-        }).collect::<Vec<_>>(),
-    }));
+    let devices =
+        |items: &[super::Choice]| items.iter().map(|o| json!({"id": o.id, "label": o.label})).collect::<Vec<_>>();
+    println!(
+        "{}",
+        json!({
+            "version": env!("CARGO_PKG_VERSION"),
+            "language": crate::i18n::code(),
+            "backend": model.backend,
+            "settings": model.settings,
+            "screens": model.screens.iter().map(|screen| json!({
+                "id": screen.id, "label": screen.label,
+                "modes": devices(model.modes.get(&screen.id).map_or(&[], Vec::as_slice)),
+            })).collect::<Vec<_>>(),
+            "sinks": devices(&model.sinks),
+            "warning": model.warning,
+            "cards": model.cards.into_iter().map(|c| {
+                let app_id = match c.target { Target::Game(id) => Some(id), _ => None };
+                json!({"name": c.name, "app_id": app_id, "custom": c.custom})
+            }).collect::<Vec<_>>(),
+        })
+    );
 }
 
 fn execute(action: Action) -> Result<(), String> {
@@ -120,8 +131,9 @@ fn execute(action: Action) -> Result<(), String> {
         Action::List => list(),
         Action::Add(path) => super::add_program(path)?,
         Action::Remove(path) => super::remove_program(path)?,
-        Action::Control(cmd) => session::send(&paths()?, cmd)
-            .map_err(|_| t("Nenhuma sessão ativa foi encontrada.").to_string())?,
+        Action::Control(cmd) => {
+            session::send(&paths()?, cmd).map_err(|_| t("Nenhuma sessão ativa foi encontrada.").to_string())?
+        }
         Action::Recover => session::recover(&paths()?).map_err(message)?,
         Action::Launch(target, explicit) => {
             let paths = paths()?;
@@ -134,12 +146,16 @@ fn execute(action: Action) -> Result<(), String> {
             // sender until the terminal, child or control socket ends the session.
             let (_keep_alive, rx) = mpsc::channel();
             session::run(&paths, &settings, &target, rx, |phase| {
-                eprintln!("CM_EVENT {}", match phase {
-                    Phase::Confirm => "confirm",
-                    Phase::Running => "running",
-                    Phase::Restoring => "restoring",
-                });
-            }).map_err(message)?;
+                eprintln!(
+                    "CM_EVENT {}",
+                    match phase {
+                        Phase::Confirm => "confirm",
+                        Phase::Running => "running",
+                        Phase::Restoring => "restoring",
+                    }
+                );
+            })
+            .map_err(message)?;
         }
     }
     Ok(())
@@ -154,7 +170,10 @@ pub fn main() -> ExitCode {
     crate::i18n::set_language("");
     match execute(action) {
         Ok(()) => ExitCode::SUCCESS,
-        Err(e) => { eprintln!("Console Mode: {e}"); ExitCode::FAILURE }
+        Err(e) => {
+            eprintln!("Console Mode: {e}");
+            ExitCode::FAILURE
+        }
     }
 }
 
@@ -169,11 +188,19 @@ mod tests {
     #[test]
     fn control_queries_cannot_turn_into_launches_or_select_a_device() {
         for args in [
-            &["--list", "--start"][..], &["--stop", "--start"], &["--game", "0"],
-            &["--display", "--start"], &["--exclusive", "--start"],
-            &["--audio", "TV"], &["--run", "echo"], &["--display", "eDP-1", "--confirm"],
-            &["--start", "--game", "42"], &["--fullscreen", "--start"], &["--quit-after", "0"],
-            &["--add", "relative.AppImage"], &["--remove", "/my/file", "--start"],
+            &["--list", "--start"][..],
+            &["--stop", "--start"],
+            &["--game", "0"],
+            &["--display", "--start"],
+            &["--exclusive", "--start"],
+            &["--audio", "TV"],
+            &["--run", "echo"],
+            &["--display", "eDP-1", "--confirm"],
+            &["--start", "--game", "42"],
+            &["--fullscreen", "--start"],
+            &["--quit-after", "0"],
+            &["--add", "relative.AppImage"],
+            &["--remove", "/my/file", "--start"],
             &["--display", "DP-1", "--mode", "1280x720@60", "--start"],
         ] {
             assert_eq!(action(args), None, "{args:?}");
@@ -184,11 +211,34 @@ mod tests {
 
     #[test]
     fn one_shot_settings_and_literal_program_arguments_remain_separate() {
-        let launch = action(&["--display", "HDMI-A-1", "--exclusive", "--mode", "1920x1080@59.94", "--audio", "alsa.stereo",
-            "--run", "/opt/My Game", "--stop", "$(example)", ""]);
-        assert_eq!(launch, Some(Action::Launch(
-            Target::Program { path: "/opt/My Game".into(), args: vec!["--stop".into(), "$(example)".into(), "".into()] },
-            Some(Settings { display: "HDMI-A-1".into(), sink: "alsa.stereo".into(), exclusive: true, mode: "1920x1080@59.94".into() }),
-        )));
+        let launch = action(&[
+            "--display",
+            "HDMI-A-1",
+            "--exclusive",
+            "--mode",
+            "1920x1080@59.94",
+            "--audio",
+            "alsa.stereo",
+            "--run",
+            "/opt/My Game",
+            "--stop",
+            "$(example)",
+            "",
+        ]);
+        assert_eq!(
+            launch,
+            Some(Action::Launch(
+                Target::Program {
+                    path: "/opt/My Game".into(),
+                    args: vec!["--stop".into(), "$(example)".into(), "".into()]
+                },
+                Some(Settings {
+                    display: "HDMI-A-1".into(),
+                    sink: "alsa.stereo".into(),
+                    exclusive: true,
+                    mode: "1920x1080@59.94".into()
+                }),
+            ))
+        );
     }
 }

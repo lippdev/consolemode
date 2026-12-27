@@ -73,7 +73,9 @@ pub(super) fn parse(text: &str) -> Result<Layout, String> {
             None => return Err("Missing KScreen connection state".into()),
         }
         let c: Connector = serde_json::from_value(output).map_err(|e| format!("KScreen output: {e}"))?;
-        if c.replication_source > 0 { return Err("KScreen mirrors are not supported".into()); }
+        if c.replication_source > 0 {
+            return Err("KScreen mirrors are not supported".into());
+        }
         // Newer Plasma omits enabled if the output cannot be disabled.
         let active = c.enabled.unwrap_or(true);
         let rotation = match c.rotation {
@@ -83,20 +85,35 @@ pub(super) fn parse(text: &str) -> Result<Layout, String> {
             8 => Rotation::Right,
             _ => return Err("Unsupported KScreen rotation or reflection".into()),
         };
-        let modes = c.modes.into_iter().map(|m| {
-            Mode::new(m.id.name(), m.size.width, m.size.height, m.refresh_rate)
-        }).collect::<Result<Vec<_>, _>>()?;
+        let modes = c
+            .modes
+            .into_iter()
+            .map(|m| Mode::new(m.id.name(), m.size.width, m.size.height, m.refresh_rate))
+            .collect::<Result<Vec<_>, _>>()?;
         let lookup = |id: ModeId| {
             let name = id.name();
             modes.iter().find(|mode| mode.id == name)
         };
-        let mode = c.current_mode_id.and_then(lookup).or_else(|| {
-            if active { return None; }
-            c.preferred_modes.into_iter().find_map(lookup)
-        }).cloned();
+        let mode = c
+            .current_mode_id
+            .and_then(lookup)
+            .or_else(|| {
+                if active {
+                    return None;
+                }
+                c.preferred_modes.into_iter().find_map(lookup)
+            })
+            .cloned();
         heads.push(Head {
-            name: c.name, active, priority: if active { c.priority } else { 0 },
-            x: c.pos.x, y: c.pos.y, scale: c.scale, rotation, mode, modes,
+            name: c.name,
+            active,
+            priority: if active { c.priority } else { 0 },
+            x: c.pos.x,
+            y: c.pos.y,
+            scale: c.scale,
+            rotation,
+            mode,
+            modes,
             can_toggle: c.enabled.is_some(),
         });
     }
@@ -119,7 +136,9 @@ pub(super) fn args(live: &Layout, desired: &Layout) -> Result<Vec<String>, Strin
     for h in &active {
         let now = live.head(&h.name).ok_or("Output disconnected")?;
         let prefix = format!("output.{}", h.name);
-        if !now.active { args.push(format!("{prefix}.enable")); }
+        if !now.active {
+            args.push(format!("{prefix}.enable"));
+        }
         let mode = h.resolve(now)?;
         if !now.active || now.mode.as_ref().is_none_or(|m| m.id != mode.id) {
             args.push(format!("{prefix}.mode.{}", mode.id));

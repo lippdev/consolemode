@@ -10,7 +10,9 @@ pub(super) fn parse(text: &str) -> Result<Layout, String> {
     let framebuffer = Some((number(width)?, number(height)?));
     let mut heads = Vec::new();
     while let Some(header) = lines.next() {
-        if header.trim().is_empty() { continue; }
+        if header.trim().is_empty() {
+            continue;
+        }
         let mut block = Vec::new();
         while let Some(line) = lines.next_if(|l| l.is_empty() || l.starts_with(char::is_whitespace)) {
             block.push(line.trim());
@@ -23,7 +25,9 @@ pub(super) fn parse(text: &str) -> Result<Layout, String> {
             _ => return Err("Unsupported RandR connection".into()),
         }
         let primary = tokens.clone().next() == Some("primary");
-        if primary { tokens.next(); }
+        if primary {
+            tokens.next();
+        }
         let geometry = tokens.next().filter(|s| !s.starts_with('('));
         let active = geometry.is_some();
         let mut extent = None;
@@ -44,8 +48,11 @@ pub(super) fn parse(text: &str) -> Result<Layout, String> {
                 Some("right") => Rotation::Right,
                 _ => return Err("Unknown RandR rotation".into()),
             };
-            if id.is_none() || parts.next().is_some() || matches!(tokens.next(), Some("x" | "y" | "xy"))
-                || header.contains(" panning ") {
+            if id.is_none()
+                || parts.next().is_some()
+                || matches!(tokens.next(), Some("x" | "y" | "xy"))
+                || header.contains(" panning ")
+            {
                 return Err("Unsupported RandR reflection or panning".into());
             }
             check_transform(&block)?;
@@ -56,20 +63,40 @@ pub(super) fn parse(text: &str) -> Result<Layout, String> {
         let mut preferred = None;
         let mut modes = Vec::new();
         for lines in block.windows(3) {
-            let (Some(h), Some(v)) = (lines[1].strip_prefix("h: width"), lines[2].strip_prefix("v: height")) else { continue };
+            let (Some(h), Some(v)) = (lines[1].strip_prefix("h: width"), lines[2].strip_prefix("v: height")) else {
+                continue;
+            };
             let mode_id = lines[0].split_ascii_whitespace().find_map(xid).ok_or("Missing RandR mode ID")?;
             let width = number(h.split_ascii_whitespace().next().ok_or("Missing RandR width")?)?;
             let height = number(v.split_ascii_whitespace().next().ok_or("Missing RandR height")?)?;
-            let hz = v.split_ascii_whitespace().last().and_then(|s| s.strip_suffix("Hz")).ok_or("Missing RandR refresh rate")?;
+            let hz = v
+                .split_ascii_whitespace()
+                .last()
+                .and_then(|s| s.strip_suffix("Hz"))
+                .ok_or("Missing RandR refresh rate")?;
             let m = Mode::new(mode_id.into(), width, height, number(hz)?)?;
-            if id == Some(mode_id) { mode = Some(m.clone()); }
-            if preferred.is_none() && lines[0].contains("+preferred") { preferred = Some(m.clone()); }
+            if id == Some(mode_id) {
+                mode = Some(m.clone());
+            }
+            if preferred.is_none() && lines[0].contains("+preferred") {
+                preferred = Some(m.clone());
+            }
             modes.push(m);
         }
-        if !active { mode = preferred; }
+        if !active {
+            mode = preferred;
+        }
         let head = Head {
-            name: name.into(), active, priority: u32::from(primary), x, y,
-            scale: 1., rotation, mode, modes, can_toggle: true,
+            name: name.into(),
+            active,
+            priority: u32::from(primary),
+            x,
+            y,
+            scale: 1.,
+            rotation,
+            mode,
+            modes,
+            can_toggle: true,
         };
         if extent.is_some_and(|size| size != head.size()) {
             return Err("RandR geometry does not match the active mode".into());
@@ -91,8 +118,12 @@ fn xid(arg: &str) -> Option<&str> {
 
 fn check_transform(lines: &[&str]) -> Result<(), String> {
     let rows = lines.windows(3).find(|r| r[0].starts_with("Transform:")).ok_or("Missing RandR transform")?;
-    let matrix = rows.iter().flat_map(|r| r.split_ascii_whitespace()).skip(1)
-        .map(number::<f64>).collect::<Result<Vec<_>, _>>()?;
+    let matrix = rows
+        .iter()
+        .flat_map(|r| r.split_ascii_whitespace())
+        .skip(1)
+        .map(number::<f64>)
+        .collect::<Result<Vec<_>, _>>()?;
     if matrix != [1., 0., 0., 0., 1., 0., 0., 0., 1.] {
         return Err("Cannot restore a custom RandR transform".into());
     }
@@ -107,7 +138,9 @@ pub(super) fn args(live: &Layout, desired: &Layout) -> Result<Vec<String>, Strin
     }
     for h in desired.active() {
         let now = live.head(&h.name).ok_or("Output disconnected")?;
-        if h.matches(now) { continue; }
+        if h.matches(now) {
+            continue;
+        }
         args.extend(["--output".to_owned(), h.name.clone()]);
         let mode = h.resolve(now)?;
         if !now.active || now.mode.as_ref().is_none_or(|m| m.id != mode.id) {
@@ -119,13 +152,17 @@ pub(super) fn args(live: &Layout, desired: &Layout) -> Result<Vec<String>, Strin
         if !now.active || (now.x, now.y) != (h.x, h.y) {
             args.extend(["--pos".to_owned(), format!("{}x{}", h.x, h.y)]);
         }
-        if h.priority == 1 { args.push("--primary".into()); }
+        if h.priority == 1 {
+            args.push("--primary".into());
+        }
     }
     for h in live.active() {
         if desired.head(&h.name).is_some_and(|d| !d.active) {
             args.extend(["--output".to_owned(), h.name.clone(), "--off".into()]);
         }
     }
-    if desired.active().all(|h| h.priority == 0) { args.push("--noprimary".into()); }
+    if desired.active().all(|h| h.priority == 0) {
+        args.push("--noprimary".into());
+    }
     Ok(args)
 }

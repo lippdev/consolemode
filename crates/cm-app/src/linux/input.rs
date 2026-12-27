@@ -2,11 +2,14 @@
 //! reach the UI while another app (usually the game) has keyboard focus.
 
 use std::{
-    sync::{Arc, atomic::{AtomicBool, Ordering}},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
 
-use cm_core::shortcuts::{BACK, START, HoldTracker};
+use cm_core::shortcuts::{BACK, HoldTracker, START};
 use futures::channel::mpsc;
 use sdl3::{
     event::Event,
@@ -16,7 +19,17 @@ use sdl3::{
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Key {
-    Left, Right, Up, Down, Accept, Back, Tab, Refresh, Fullscreen, Remove, ExitSession,
+    Left,
+    Right,
+    Up,
+    Down,
+    Accept,
+    Back,
+    Tab,
+    Refresh,
+    Fullscreen,
+    Remove,
+    ExitSession,
 }
 
 pub enum Input {
@@ -51,13 +64,24 @@ impl Stick {
         let (x, y) = (i32::from(x), i32::from(y));
         let magnitude = x.abs().max(y.abs());
         // Use a lower release threshold to prevent drifting around a boundary.
-        if magnitude < 14_000 { self.held = None; return None; }
-        if magnitude < 20_000 { return None; }
+        if magnitude < 14_000 {
+            self.held = None;
+            return None;
+        }
+        if magnitude < 20_000 {
+            return None;
+        }
         let direction = if x.abs() > y.abs() {
             if x < 0 { Key::Left } else { Key::Right }
-        } else if y < 0 { Key::Up } else { Key::Down };
+        } else if y < 0 {
+            Key::Up
+        } else {
+            Key::Down
+        };
         if self.held == Some(direction) {
-            if now < self.next { return None; }
+            if now < self.next {
+                return None;
+            }
             self.next = now + Duration::from_millis(130);
         } else {
             self.held = Some(direction);
@@ -105,8 +129,8 @@ impl Device {
 
     fn view_up(&mut self, now: Duration) -> Option<Key> {
         let start = self.view_down.take()?;
-        (now.saturating_sub(start) < Duration::from_millis(650)
-            && !self.pad.button(Button::Start)).then_some(Key::Remove)
+        (now.saturating_sub(start) < Duration::from_millis(650) && !self.pad.button(Button::Start))
+            .then_some(Key::Remove)
     }
 
     fn poll(&mut self, running: bool, now: Duration) -> Option<Key> {
@@ -127,8 +151,12 @@ impl Device {
 pub struct Playing(Arc<AtomicBool>);
 
 impl Playing {
-    pub fn set(&self, running: bool) { self.0.store(running, Ordering::Relaxed); }
-    fn get(&self) -> bool { self.0.load(Ordering::Relaxed) }
+    pub fn set(&self, running: bool) {
+        self.0.store(running, Ordering::Relaxed);
+    }
+    fn get(&self) -> bool {
+        self.0.load(Ordering::Relaxed)
+    }
 }
 
 pub fn spawn() -> (Playing, mpsc::UnboundedReceiver<Input>) {
@@ -139,24 +167,41 @@ pub fn spawn() -> (Playing, mpsc::UnboundedReceiver<Input>) {
         // Only the explicit two-button exit gesture is honoured in the background.
         sdl3::hint::set("SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS", "1");
         sdl3::hint::set("SDL_NO_SIGNAL_HANDLERS", "1");
-        let Ok(sdl) = sdl3::init() else { eprintln!("Controle: falha ao iniciar SDL"); return };
-        let Ok(pads) = sdl.gamepad() else { eprintln!("Controle: SDL Gamepad indisponível"); return };
-        let Ok(mut pump) = sdl.event_pump() else { eprintln!("Controle: SDL sem eventos"); return };
+        let Ok(sdl) = sdl3::init() else {
+            eprintln!("Controle: falha ao iniciar SDL");
+            return;
+        };
+        let Ok(pads) = sdl.gamepad() else {
+            eprintln!("Controle: SDL Gamepad indisponível");
+            return;
+        };
+        let Ok(mut pump) = sdl.event_pump() else {
+            eprintln!("Controle: SDL sem eventos");
+            return;
+        };
         let mut devices = Vec::<Device>::new();
         let started = Instant::now();
-        let send = |event| { let _ = tx.unbounded_send(event); };
+        let send = |event| {
+            let _ = tx.unbounded_send(event);
+        };
         for id in pads.gamepads().unwrap_or_default() {
-            if let Ok(pad) = pads.open(id) { devices.push(Device::new(id, pad)); }
+            if let Ok(pad) = pads.open(id) {
+                devices.push(Device::new(id, pad));
+            }
         }
         let mut active = None;
-        if let Some(d) = devices.last() { d.activate(&mut active, &send); }
+        if let Some(d) = devices.last() {
+            d.activate(&mut active, &send);
+        }
         while !tx.is_closed() {
             let delay = if devices.is_empty() { 250 } else { 32 };
             let first = pump.wait_event_timeout(Duration::from_millis(delay));
             for event in first.into_iter().chain(pump.poll_iter()) {
                 match event {
                     Event::GamepadAdded { which, .. } => {
-                        if devices.iter().any(|d| d.id == which) { continue; }
+                        if devices.iter().any(|d| d.id == which) {
+                            continue;
+                        }
                         if let Ok(pad) = pads.open(which) {
                             let device = Device::new(which, pad);
                             device.activate(&mut active, &send);
@@ -167,8 +212,11 @@ pub fn spawn() -> (Playing, mpsc::UnboundedReceiver<Input>) {
                         devices.retain(|d| d.id != which);
                         if active == Some(which) {
                             active = None;
-                            if let Some(d) = devices.last() { d.activate(&mut active, &send); }
-                            else { send(Input::Disconnected); }
+                            if let Some(d) = devices.last() {
+                                d.activate(&mut active, &send);
+                            } else {
+                                send(Input::Disconnected);
+                            }
                         }
                     }
                     Event::GamepadButtonDown { which, button, .. } if !playing.get() => {
@@ -197,7 +245,9 @@ pub fn spawn() -> (Playing, mpsc::UnboundedReceiver<Input>) {
             }
         }
     });
-    if let Err(e) = result { eprintln!("Controle: {e}"); }
+    if let Err(e) = result {
+        eprintln!("Controle: {e}");
+    }
     (mode, rx)
 }
 
@@ -237,11 +287,23 @@ mod tests {
         let sticks = sdl.joystick().unwrap();
         let pads = sdl.gamepad().unwrap();
         let mut events = sdl.event_pump().unwrap();
-        let connection = sticks.attach_virtual_joystick(VirtualJoystickDescription::new()
-            .joystick_type(JoystickType::Gamepad).name("Console Mode CI")
-            .with_axes([Axis::LeftX, Axis::LeftY])
-            .with_buttons([Button::South, Button::East, Button::West, Button::North,
-                Button::Back, Button::Guide, Button::Start])).unwrap();
+        let connection = sticks
+            .attach_virtual_joystick(
+                VirtualJoystickDescription::new()
+                    .joystick_type(JoystickType::Gamepad)
+                    .name("Console Mode CI")
+                    .with_axes([Axis::LeftX, Axis::LeftY])
+                    .with_buttons([
+                        Button::South,
+                        Button::East,
+                        Button::West,
+                        Button::North,
+                        Button::Back,
+                        Button::Guide,
+                        Button::Start,
+                    ]),
+            )
+            .unwrap();
         let id = connection.id();
         let source = sticks.open(id).unwrap();
         let mut device = Device::new(id, pads.open(id).unwrap());

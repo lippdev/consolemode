@@ -62,11 +62,12 @@ def key(*keys):
 
 def capture():
     run("import", "-silent", "-window", window, "-depth", "8", f"PNG24:{frame}")
-    # Sample a small copy for inspection. Keep the artifact at native resolution.
-    rgb = subprocess.check_output(["convert", str(frame), "-sample", "320x180!",
-                                   "-depth", "8", "RGB:-"], timeout=10)
-    assert len(rgb) == 320 * 180 * 3, "unexpected screenshot format"
-    return rgb
+    # Do not downsample fine text and two-pixel focus rings. The screenshot
+    # uses the app's actual X11 client size, independent of Xvfb's root size.
+    width, height = map(int, run("identify", "-format", "%w %h", str(frame)).split())
+    rgb = subprocess.check_output(["convert", str(frame), "-depth", "8", "RGB:-"], timeout=10)
+    assert len(rgb) == width * height * 3, "unexpected screenshot format"
+    return width, height, rgb
 
 
 def rendered(page, filename=None):
@@ -77,17 +78,19 @@ def rendered(page, filename=None):
 
     def ready():
         nonlocal previous
-        rgb = capture()
+        width, height, rgb = capture()
 
         def bright(x0, y0, x1, y1):
-            return sum(min(rgb[i:i+3]) > 145 for y in range(y0, y1)
-                       for i in range((320*y+x0)*3, (320*y+x1)*3, 3))
+            left, right = x0 * width // 320, x1 * width // 320
+            top, bottom = y0 * height // 180, y1 * height // 180
+            return sum(min(rgb[i:i+3]) > 145 for y in range(top, bottom)
+                       for i in range((width*y+left)*3, (width*y+right)*3, 3))
 
-        header = bright(15, 9, 105, 24) > 5
-        tiles = bright(12, 28, 84, 68) > 20
+        header = bright(15, 9, 105, 24) > 40
+        tiles = bright(12, 28, 84, 68) > 150
         # The Home fixture leaves the top right empty even after adding a card. The first
         # two device controls fill it in Settings, next to the explanatory text.
-        options = bright(170, 35, 307, 73) > 22
+        options = bright(170, 35, 307, 73) > 120
         expected = header and (tiles and not options if page == "home" else options)
         stable = expected and rgb == previous
         previous = rgb if expected else None

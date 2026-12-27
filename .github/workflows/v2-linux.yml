@@ -97,17 +97,28 @@ jobs:
       - name: Test the Linux engine independently of graphics
         run: cargo test --locked -p cm-linux
       - name: Lint the Linux engine
-        run: cargo clippy --locked -p cm-linux --all-targets --no-deps
-      - name: Suggest formatting for new modules
-        if: ${{ !cancelled() }}
+        run: cargo clippy --locked -p cm-linux --all-targets --no-deps -- -D warnings
+      - name: Check formatting of Linux modules
         run: |
-          rustfmt --edition 2024 --config max_width=120,use_small_heuristics=Max crates/cm-linux/src/lib.rs crates/cm-app/src/linux/mod.rs
-          git diff -- crates/cm-linux/src crates/cm-app/src/linux > linux-format.patch
-      - uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() }}
+          rustfmt --check --edition 2024 --config max_width=120,use_small_heuristics=Max crates/cm-linux/src/lib.rs crates/cm-app/src/linux/mod.rs
+
+  fonts:
+    name: Generate Linux font faces
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
         with:
-          name: Linux-format
-          path: linux-format.patch
+          persist-credentials: false
+      - name: Instantiate fixed weights for the Linux font renderer
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends python3-fonttools
+          /usr/bin/python3 build/linux/fonts.py linux-fonts
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Linux-fonts
+          path: linux-fonts/*.ttf
           retention-days: 1
 
   x11:
