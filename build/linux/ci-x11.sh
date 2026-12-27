@@ -16,7 +16,8 @@ vulkaninfo --summary
 failed=0
 for scenario in launchers displays gui; do
     echo "::group::X11 $scenario"
-    timeout --kill-after=15s 200s bash "build/linux/ci-$scenario.sh" "$1" || failed=1
+    # The UI's FileChooser fixture must never replace a running desktop portal.
+    timeout --kill-after=15s 200s dbus-run-session -- bash "build/linux/ci-$scenario.sh" "$1" || failed=1
     echo "::endgroup::"
 done
 exit "$failed"

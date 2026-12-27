@@ -3,8 +3,9 @@
 
 mod view;
 
-use std::{sync::mpsc::Sender, time::{Duration, Instant}};
+use std::{path::{Path, PathBuf}, sync::mpsc::Sender, time::{Duration, Instant}};
 
+use cm_linux::launcher::Target;
 use futures::StreamExt;
 use gpui::{
     AnyWindowHandle, App, Bounds, Context, FocusHandle, KeyDownEvent, TitlebarOptions,
@@ -81,6 +82,8 @@ pub fn run(fullscreen: bool, quit_after: Option<u64>) {
 enum Phase {
     Loading,
     Ready,
+    Picking(Instant),
+    ConfirmRemoval,
     Saving,
     Starting,
     Confirm(Instant),
@@ -91,6 +94,7 @@ enum Phase {
 fn accepts_pad(key: Key, focused: bool, phase: Phase) -> bool {
     match key {
         Key::ExitSession => phase == Phase::Running,
+        Key::Remove => focused && phase == Phase::Ready,
         _ => focused && phase != Phase::Running,
     }
 }
@@ -121,7 +125,50 @@ fn cycle(current: &str, entries: &[Choice], forward: bool) -> String {
     if next == 0 { String::new() } else { entries[next - 1].id.clone() }
 }
 
+impl Card {
+    fn custom_path(&self) -> Option<&Path> {
+        match &self.target {
+            Target::Program { path, .. } if self.custom => Some(path),
+            _ => None,
+        }
+    }
+}
+
+enum LibraryChange { Refresh, Add(PathBuf), Remove(PathBuf) }
+
+impl LibraryChange {
+    fn apply(self) -> Result<(Model, Option<PathBuf>), String> {
+        // Adding a launcher only saves its entry. Launches require a separate
+        // activation from Home after the portal and this write have finished.
+        let added = match self {
+            Self::Refresh => None,
+            Self::Add(path) => { super::add_program(path.clone())?; Some(path) }
+            Self::Remove(path) => { super::remove_program(path)?; None }
+        };
+        Ok((super::load(), added))
+    }
+}
+
 impl Model {
+    // Home always starts with Welcome. The final tile belongs to the UI and
+    // can never be passed to the session engine as a real launcher.
+    fn add_index(&self) -> usize { self.cards.len() + 1 }
+
+    fn refreshed_selection(&self, old: Option<&Model>, index: usize, added: Option<&Path>) -> usize {
+        if let Some(path) = added {
+            // Choosing an already detected native launcher just selects that
+            // existing card. It remains protected from the Remove action.
+            return self.cards.iter().position(|card| matches!(&card.target,
+                Target::Program { path: candidate, args } if candidate.as_path() == path && args.is_empty()))
+                .map_or_else(|| self.add_index(), |i| i + 1);
+        }
+        let Some(old) = old else { return 0 };
+        if index == old.add_index() { return self.add_index(); }
+        index.checked_sub(1).and_then(|i| old.cards.get(i))
+            .and_then(|card| self.cards.iter().position(|new| new.custom == card.custom && new.target == card.target))
+            .map_or(0, |i| i + 1)
+    }
+
     fn has_screen(&self, settings: &Settings) -> bool {
         !settings.display.is_empty() && self.screens.iter().any(|d| d.id == settings.display)
     }
@@ -182,19 +229,25 @@ impl Panel {
     }
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
-        self.phase = Phase::Loading;
+        self.update_library(LibraryChange::Refresh, cx);
+    }
+
+    fn update_library(&mut self, change: LibraryChange, cx: &mut Context<Self>) {
+        self.phase = if matches!(change, LibraryChange::Refresh) { Phase::Loading } else { Phase::Saving };
         cx.spawn(async move |this, cx| {
-            let model = cx.background_executor().spawn(async { super::load() }).await;
+            let result = cx.background_executor().spawn(async move { change.apply() }).await;
             let _ = this.update(cx, |panel, cx| {
-                eprintln!("Linux: library ready");
-                // A refresh must not silently change the selected game or any unsaved choices.
-                panel.selected = panel.card(panel.selected)
-                    .and_then(|c| model.cards.iter().position(|new| new.target == c.target))
-                    .map_or(0, |i| i + 1);
-                panel.previous = panel.selected;
-                panel.notice = model.warning.clone();
-                panel.model = Some(model);
                 panel.phase = Phase::Ready;
+                match result {
+                    Ok((model, added)) => {
+                        eprintln!("Linux: library ready");
+                        panel.selected = model.refreshed_selection(panel.model.as_ref(), panel.selected, added.as_deref());
+                        panel.previous = panel.selected;
+                        panel.notice = model.warning.clone();
+                        panel.model = Some(model);
+                    }
+                    Err(e) => { panel.notice = Some(e); panel.quitting = false; }
+                }
                 if panel.quitting { cx.quit(); }
                 cx.notify();
             });
@@ -206,9 +259,42 @@ impl Panel {
         self.model.as_ref()?.cards.get(selected.checked_sub(1)?)
     }
 
+    fn adding(&self) -> bool {
+        self.model.as_ref().is_some_and(|model| self.selected == model.add_index())
+    }
+
+    fn removable(&self) -> Option<&Path> {
+        if self.draft.is_some() { return None; }
+        self.card(self.selected)?.custom_path()
+    }
+
+    fn pick_program(&mut self, cx: &mut Context<Self>) {
+        let picking = Phase::Picking(Instant::now());
+        self.phase = picking;
+        let selection = cx.prompt_for_paths(gpui::PathPromptOptions {
+            files: true, directories: false, multiple: false, prompt: Some(t("Adicionar app").into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let result = selection.await;
+            let _ = this.update(cx, |panel, cx| {
+                // Ignore late portal responses after cancellation or window close.
+                if panel.phase != picking || panel.quitting { return; }
+                panel.phase = Phase::Ready;
+                match result {
+                    Ok(Ok(Some(mut paths))) if paths.len() == 1 => {
+                        panel.update_library(LibraryChange::Add(paths.remove(0)), cx);
+                    }
+                    Ok(Ok(None)) => {}
+                    _ => panel.notice = Some(t("O seletor de arquivos está indisponível. Verifique o portal do ambiente gráfico.").into()),
+                }
+                cx.notify();
+            });
+        }).detach();
+    }
+
     fn select(&mut self, selected: usize, cx: &mut Context<Self>) {
         if self.phase != Phase::Ready || self.draft.is_some() { return; }
-        if selected == self.selected || (selected != 0 && self.card(selected).is_none()) { return; }
+        if selected == self.selected || self.model.as_ref().is_none_or(|m| selected > m.add_index()) { return; }
         self.previous = self.selected;
         self.selected = selected;
         self.transition += 1;
@@ -360,7 +446,10 @@ impl Panel {
 
     fn request_quit(&mut self, cx: &mut Context<Self>) {
         self.quitting = true;
-        if self.phase == Phase::Ready { cx.quit(); } else { self.stop(cx); }
+        match self.phase {
+            Phase::Ready | Phase::Picking(_) | Phase::ConfirmRemoval => cx.quit(),
+            _ => self.stop(cx),
+        }
     }
 
     fn keyboard(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -371,6 +460,7 @@ impl Panel {
             "left" => Key::Left, "right" => Key::Right, "up" => Key::Up, "down" => Key::Down,
             "enter" | "space" => Key::Accept,
             "escape" | "backspace" => Key::Back,
+            "delete" => Key::Remove,
             "tab" | "pageup" | "pagedown" => Key::Tab,
             "f5" => Key::Refresh, "f11" => Key::Fullscreen,
             _ => return,
@@ -384,6 +474,17 @@ impl Panel {
         if key == Key::Fullscreen { return window.toggle_fullscreen(); }
         match self.phase {
             Phase::Loading | Phase::Saving | Phase::Restoring => return,
+            Phase::Picking(_) | Phase::ConfirmRemoval => {
+                if key == Key::Back {
+                    self.phase = Phase::Ready;
+                } else if self.phase == Phase::ConfirmRemoval && key == Key::Accept {
+                    if let Some(path) = self.removable().map(Path::to_owned) {
+                        self.update_library(LibraryChange::Remove(path), cx);
+                    }
+                }
+                cx.notify();
+                return;
+            }
             Phase::Starting | Phase::Running | Phase::Confirm(_) => {
                 if matches!(key, Key::Back | Key::ExitSession) { self.stop(cx); }
                 if let (Key::Accept, Phase::Confirm(since)) = (key, self.phase) {
@@ -401,6 +502,7 @@ impl Panel {
         match key {
             Key::Tab => self.edit(self.draft.is_none(), cx),
             Key::Refresh => self.refresh(cx),
+            Key::Remove if self.removable().is_some() => self.phase = Phase::ConfirmRemoval,
             Key::Back if self.draft.is_some() => self.edit(false, cx),
             Key::Back if self.selected > 0 => self.select(0, cx),
             Key::Back if window.is_fullscreen() => window.toggle_fullscreen(),
@@ -412,6 +514,7 @@ impl Panel {
             Key::Left => self.select(self.selected.saturating_sub(1), cx),
             Key::Right => self.select(self.selected + 1, cx),
             Key::Accept if self.selected == 0 => self.edit(true, cx),
+            Key::Accept if self.adding() => self.pick_program(cx),
             Key::Accept => self.launch(cx),
             _ => {}
         }
@@ -434,6 +537,43 @@ mod tests {
             ]),
             settings: Settings::default(), sinks: Vec::new(), warning: None, backend: "KScreen".into(),
         }
+    }
+
+    fn test_card(target: Target, custom: bool) -> Card {
+        Card { target, custom, name: "Same name".into(), cover: None, hero: None }
+    }
+
+    #[test]
+    fn only_the_users_programs_offer_removal() {
+        let path = Path::new("/games/My app");
+        let program = || Target::Program { path: path.to_owned(), args: Vec::new() };
+        assert_eq!(test_card(program(), true).custom_path(), Some(path));
+        for protected in [test_card(program(), false), test_card(Target::Steam, false), test_card(Target::Game(42), true)] {
+            assert!(protected.custom_path().is_none());
+        }
+        assert!(accepts_pad(Key::Remove, true, Phase::Ready));
+        assert!(!accepts_pad(Key::Remove, false, Phase::Ready));
+        assert!(!accepts_pad(Key::Remove, true, Phase::ConfirmRemoval));
+        assert!(!accepts_pad(Key::Remove, true, Phase::Running));
+    }
+
+    #[test]
+    fn welcome_steam_and_add_keep_their_places_as_the_library_changes() {
+        let mut before = screens();
+        before.cards = vec![test_card(Target::Steam, false), test_card(Target::Game(42), false)];
+        let mut after = screens();
+        let path = Path::new("/games/My app");
+        let program = Target::Program { path: path.to_owned(), args: Vec::new() };
+        after.cards = vec![test_card(Target::Steam, false), test_card(program, true), test_card(Target::Game(42), false)];
+        assert_eq!(before.add_index(), 3);
+        assert_eq!(after.add_index(), 4);
+        for (old, expected) in [(0, 0), (1, 1), (2, 3), (3, 4)] {
+            assert_eq!(after.refreshed_selection(Some(&before), old, None), expected);
+        }
+        assert_eq!(after.refreshed_selection(Some(&before), 3, Some(path)), 2);
+        // Removing the selected app returns to Welcome instead of silently
+        // choosing a different launcher now occupying its index.
+        assert_eq!(before.refreshed_selection(Some(&after), 2, None), 0);
     }
 
     #[test]

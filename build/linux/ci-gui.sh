@@ -24,7 +24,7 @@ screenshots.mkdir(parents=True, exist_ok=True)
 socket = Path(os.environ["XDG_RUNTIME_DIR"]) / "consolemode/session.sock"
 assert not socket.exists(), "an existing session must not be disturbed"
 desktop, tv = (f"cm_gui_{name}_{os.getpid()}" for name in ("desktop", "tv"))
-proc = window = None
+proc = window = portal = None
 
 
 def run(*args, env=None, check=True):
@@ -85,9 +85,9 @@ def rendered(page, filename=None):
 
         header = bright(15, 9, 105, 24) > 5
         tiles = bright(12, 28, 84, 68) > 20
-        # The two-card fixture leaves the top right empty on Home. The first
+        # The Home fixture leaves the top right empty even after adding a card. The first
         # two device controls fill it in Settings, next to the explanatory text.
-        options = bright(122, 35, 307, 73) > 22
+        options = bright(170, 35, 307, 73) > 22
         expected = header and (tiles and not options if page == "home" else options)
         stable = expected and rgb == previous
         previous = rgb if expected else None
@@ -106,14 +106,19 @@ with tempfile.TemporaryDirectory(prefix="cm-gui-") as directory:
     frame, log, trace = (root / name for name in ("frame.png", "console.log", "steam.args"))
     settings = root / "config/consolemode/settings.json"
     journal = root / "state/consolemode/session.json"
-    # Only the launcher is a fixture. GPUI, X11, session control, recovery
-    # journals, settings and switching between the two virtual sinks are real.
+    # Steam and the XDG file chooser are fixtures. GPUI, X11, D-Bus, session
+    # control, recovery journals, settings and audio switching are real.
+    custom = root / "Couch App.AppImage"
+    custom.write_text('#!/bin/sh\nprintf "%s" launched > "$CM_CUSTOM_TRACE"\n')
+    custom.chmod(0o700)
+    custom_trace = root / "app-launched"
+    registry = root / "config/consolemode/applications.json"
     steam = root / "steam"
     steam.write_text('#!/bin/sh\nprintf "%s\\n" "$@" >> "$CM_GUI_TRACE"\n')
     steam.chmod(0o700)
     env = dict(os.environ, PATH=directory + os.pathsep + os.environ["PATH"],
                XDG_CONFIG_HOME=str(root / "config"), XDG_STATE_HOME=str(root / "state"),
-               CM_GUI_TRACE=str(trace))
+               CM_GUI_TRACE=str(trace), CM_CUSTOM_TRACE=str(custom_trace))
     env.pop("WAYLAND_DISPLAY", None)
     cookie = Path(os.getenv("XDG_CONFIG_HOME", Path.home() / ".config")) / "pulse/cookie"
     if cookie.is_file():
@@ -121,6 +126,9 @@ with tempfile.TemporaryDirectory(prefix="cm-gui-") as directory:
     original = run("pactl", "get-default-sink")
     modules = []
     try:
+        ready = root / "portal-ready"
+        portal = subprocess.Popen(["/usr/bin/python3", "-I", "build/linux/ci-portal.py", custom, ready])
+        wait_for(ready.is_file, "private test portal")
         for sink in (desktop, tv):
             modules.append(run("pactl", "load-module", "module-null-sink", f"sink_name={sink}"))
         run("pactl", "set-default-sink", desktop)
@@ -137,6 +145,23 @@ with tempfile.TemporaryDirectory(prefix="cm-gui-") as directory:
         window = wait_for(find_window, "mapped Console Mode window")
         run("xdotool", "windowfocus", "--sync", window)
         rendered("home", "01-welcome.png")
+        key(*(["Right"] * (len(listing["cards"]) + 1)), "Return")
+        wait_for(lambda: registry.is_file() and log.read_bytes().count(b"Linux: library ready") >= 2,
+                 "app registration through the XDG portal")
+        assert json.loads(registry.read_text())["paths"] == [str(custom)]
+        assert not custom_trace.exists(), "the picker should never execute the selected program"
+        rendered("home", "03-custom.png")
+        key("Return")
+        wait_for(lambda: custom_trace.is_file() and custom_trace.read_text() == "launched"
+                 and not socket.exists(), "direct app launch and automatic restoration")
+        rendered("home")
+        key("Delete", "Escape")
+        assert json.loads(registry.read_text())["paths"] == [str(custom)] and custom.exists()
+        key("Delete", "Return")
+        wait_for(lambda: log.read_bytes().count(b"Linux: library ready") >= 3, "confirmed removal")
+        assert json.loads(registry.read_text())["paths"] == [] and custom.is_file()
+        rendered("home")
+        print("GPUI + XDG picker fixture, explicit launch, cancel and safe removal passed")
         key("Return")
         rendered("settings", "02-session.png")
         # Right on Picture without an exclusive display must not select a mode.
@@ -166,6 +191,9 @@ with tempfile.TemporaryDirectory(prefix="cm-gui-") as directory:
             shutil.copyfile(frame, screenshots / "last-frame.png")
         raise
     finally:
+        if portal is not None and portal.poll() is None:
+            portal.terminate()
+            portal.wait(timeout=5)
         if proc is not None and proc.poll() is None:
             if socket.is_socket():
                 run(binary, "--stop", env=env, check=False)

@@ -7,6 +7,7 @@ use super::{Command, Paths, Phase, Problem, Settings, Target, inventory, message
 
 const USAGE: &str = "consolemode [--fullscreen] [--quit-after SECONDS]
 consolemode --list | --confirm | --stop | --recover | --version
+consolemode (--add | --remove) /PATH
 consolemode [--display ID [--exclusive [--mode WIDTHxHEIGHT@HZ]]] [--audio ID] (--start | --game APPID | --run /PATH [ARGS…])";
 
 #[derive(Debug, PartialEq, Eq)]
@@ -15,6 +16,8 @@ enum Action {
     Version,
     Help,
     List,
+    Add(std::path::PathBuf),
+    Remove(std::path::PathBuf),
     Control(Command),
     Recover,
     Guard,
@@ -22,6 +25,13 @@ enum Action {
 }
 
 fn parse(argv: Vec<String>) -> Option<Action> {
+    if let [flag, file] = argv.as_slice() && std::path::Path::new(file).is_absolute() {
+        match flag.as_str() {
+            "--add" => return Some(Action::Add(file.into())),
+            "--remove" => return Some(Action::Remove(file.into())),
+            _ => {}
+        }
+    }
     if let [only] = argv.as_slice() {
         match only.as_str() {
             "--version" => return Some(Action::Version),
@@ -90,7 +100,7 @@ fn list() {
         "warning": model.warning,
         "cards": model.cards.into_iter().map(|c| {
             let app_id = match c.target { Target::Game(id) => Some(id), _ => None };
-            json!({"name": c.name, "app_id": app_id})
+            json!({"name": c.name, "app_id": app_id, "custom": c.custom})
         }).collect::<Vec<_>>(),
     }));
 }
@@ -108,6 +118,8 @@ fn execute(action: Action) -> Result<(), String> {
         Action::Help => println!("{USAGE}"),
         Action::Version => println!("Console Mode {}", env!("CARGO_PKG_VERSION")),
         Action::List => list(),
+        Action::Add(path) => super::add_program(path)?,
+        Action::Remove(path) => super::remove_program(path)?,
         Action::Control(cmd) => session::send(&paths()?, cmd)
             .map_err(|_| t("Nenhuma sessão ativa foi encontrada.").to_string())?,
         Action::Recover => session::recover(&paths()?).map_err(message)?,
@@ -161,6 +173,7 @@ mod tests {
             &["--display", "--start"], &["--exclusive", "--start"],
             &["--audio", "TV"], &["--run", "echo"], &["--display", "eDP-1", "--confirm"],
             &["--start", "--game", "42"], &["--fullscreen", "--start"], &["--quit-after", "0"],
+            &["--add", "relative.AppImage"], &["--remove", "/my/file", "--start"],
             &["--display", "DP-1", "--mode", "1280x720@60", "--start"],
         ] {
             assert_eq!(action(args), None, "{args:?}");

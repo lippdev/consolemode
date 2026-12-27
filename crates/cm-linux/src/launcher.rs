@@ -3,16 +3,20 @@
 
 use std::{
     env,
+    ffi::OsString,
     fs::File,
     io::{Read, Seek, SeekFrom},
-    os::unix::{fs::PermissionsExt, process::CommandExt},
+    os::unix::{fs::{OpenOptionsExt, PermissionsExt}, process::CommandExt},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
+    sync::OnceLock,
 };
 
 use super::command;
 
 const STEAM: &str = "com.valvesoftware.Steam";
+const HEROIC: &str = "com.heroicgameslauncher.hgl";
+const LUTRIS: &str = "net.lutris.Lutris";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Target {
@@ -46,14 +50,117 @@ fn flatpak_target(installed: &[String], id: &str) -> Option<Target> {
 pub fn detected_programs() -> Vec<(&'static str, Target)> {
     let installed = flatpaks();
     [
-        ("Heroic Games Launcher", "heroic", "com.heroicgameslauncher.hgl"),
-        ("Lutris", "lutris", "net.lutris.Lutris"),
+        ("Heroic Games Launcher", "heroic", HEROIC),
+        ("Lutris", "lutris", LUTRIS),
     ].into_iter().filter_map(|(label, name, id)| {
         let target = executable(name)
             .map(|path| Target::Program { path, args: Vec::new() })
             .or_else(|| flatpak_target(&installed, id))?;
         Some((label, target))
     }).collect()
+}
+
+// Match the exact commands returned by discovery. For example, a custom
+// /opt/game/heroic or "flatpak run some.other.App" must not borrow a logo.
+fn icon_names(target: &Target, resolve: impl Fn(&str) -> Option<PathBuf>) -> Option<[&'static str; 2]> {
+    let (id, flatpak) = match target {
+        Target::Steam => (STEAM, false),
+        Target::Game(_) => return None,
+        Target::Program { path, args } => {
+            let name = path.file_name()?.to_str()?;
+            let command = match (name, args.as_slice()) {
+                ("heroic", []) => (HEROIC, false),
+                ("lutris", []) => (LUTRIS, false),
+                ("flatpak", [run, app]) if run == "run" => (app.as_str(), true),
+                _ => return None,
+            };
+            if resolve(name).as_deref() != Some(path.as_path()) { return None; }
+            command
+        }
+    };
+    let mut names = match id {
+        STEAM => ["steam.png", "com.valvesoftware.Steam.png"],
+        HEROIC => ["heroic.png", "com.heroicgameslauncher.hgl.png"],
+        LUTRIS => ["lutris.png", "net.lutris.Lutris.png"],
+        _ => return None,
+    };
+    if flatpak { names.reverse(); }
+    Some(names)
+}
+
+fn icon_roots(home: Option<PathBuf>, data: Option<PathBuf>, dirs: Option<OsString>) -> Vec<PathBuf> {
+    let local = home.filter(|p| p.is_absolute()).map(|h| h.join(".local/share"));
+    let data = data.filter(|p| p.is_absolute()).or_else(|| local.clone());
+    let mut roots = Vec::new();
+    let mut add = |path: PathBuf| {
+        if !roots.contains(&path) { roots.push(path); }
+    };
+    if let Some(data) = data {
+        add(data.clone());
+        add(data.join("flatpak/exports/share"));
+    }
+    if let Some(local) = local { add(local.join("flatpak/exports/share")); }
+    let dirs = dirs.unwrap_or_default();
+    let mut system = env::split_paths(&dirs).filter(|p| p.is_absolute()).take(32).peekable();
+    if system.peek().is_none() {
+        add("/usr/local/share".into());
+        add("/usr/share".into());
+    }
+    for path in system { add(path); }
+    add("/var/lib/flatpak/exports/share".into());
+    roots
+}
+
+fn bounded_png(path: &Path) -> bool {
+    // Flatpak exports are symlinks. Inspect the opened file and never block on
+    // a FIFO. Leave image decoding to GPUI after checking the PNG envelope.
+    let Ok(mut file) = File::options().read(true).custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY).open(path)
+        else { return false };
+    let Ok(info) = file.metadata() else { return false };
+    if !info.is_file() || !(57..=4 * 1024 * 1024).contains(&info.len()) { return false; }
+    let mut header = [0; 29];
+    if file.read_exact(&mut header).is_err() || &header[..16] != b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR" {
+        return false;
+    }
+    let dimension = |offset: usize| u32::from_be_bytes(header[offset..offset + 4].try_into().unwrap());
+    let mut end = [0; 12];
+    (1..=1024).contains(&dimension(16)) && (1..=1024).contains(&dimension(20))
+        && header[26] == 0 && header[27] == 0 && header[28] <= 1
+        && file.seek(SeekFrom::End(-12)).is_ok() && file.read_exact(&mut end).is_ok()
+        && &end == b"\0\0\0\0IEND\xaeB\x60\x82"
+}
+
+fn find_icon(roots: &[PathBuf], names: [&str; 2]) -> Option<PathBuf> {
+    // Fixed paths only. Never walk the entire icon theme or parse .desktop Exec fields.
+    for root in roots {
+        let hicolor = root.join("icons/hicolor");
+        if hicolor.is_dir() {
+            for size in [256, 512, 128, 1024, 96, 64, 48, 32, 24, 16] {
+                let apps = hicolor.join(format!("{size}x{size}/apps"));
+                if let Some(icon) = names.map(|name| apps.join(name)).into_iter().find(|p| bounded_png(p)) {
+                    return Some(icon);
+                }
+            }
+        }
+        let pixmaps = root.join("pixmaps");
+        if let Some(icon) = names.map(|name| pixmaps.join(name)).into_iter().find(|p| bounded_png(p)) {
+            return Some(icon);
+        }
+    }
+    None
+}
+
+/// Called during inventory, never during painting. Cache only the XDG search
+/// order so a refresh can pick up newly installed or removed applications.
+pub fn icon(target: &Target) -> Option<PathBuf> {
+    static ROOTS: OnceLock<Vec<PathBuf>> = OnceLock::new();
+    let names = icon_names(target, executable)?;
+    let roots = ROOTS.get_or_init(|| icon_roots(
+        env::var_os("HOME").map(PathBuf::from),
+        env::var_os("XDG_DATA_HOME").map(PathBuf::from),
+        env::var_os("XDG_DATA_DIRS"),
+    ));
+    find_icon(roots, names)
 }
 
 #[derive(Debug)]
@@ -187,18 +294,18 @@ pub fn launch(target: &Target) -> Result<Running, String> {
 
 impl Running {
     pub fn finished(&mut self) -> Result<bool, String> {
-        if let Some(child) = &mut self.child {
-            if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
-                self.child = None;
-                if !status.success() {
-                    self.watch = Watch::Ended;
-                    return Err(format!("launcher: {status}"));
-                }
-                if matches!(self.watch, Watch::Program) { self.watch = Watch::Ended; }
+        if let Some(child) = &mut self.child
+            && let Some(status) = child.try_wait().map_err(|e| e.to_string())?
+        {
+            self.child = None;
+            if !status.success() {
+                self.watch = Watch::Ended;
+                return Err(format!("launcher: {status}"));
             }
+            if matches!(self.watch, Watch::Program) { self.watch = Watch::Ended; }
         }
-        if let Watch::Steam(Some(log)) = &mut self.watch {
-            if log.ended() { self.watch = Watch::Ended; }
+        if let Watch::Steam(Some(log)) = &mut self.watch && log.ended() {
+            self.watch = Watch::Ended;
         }
         Ok(matches!(self.watch, Watch::Ended))
     }
@@ -206,16 +313,15 @@ impl Running {
     pub fn stop(&mut self) -> Result<(), String> {
         // Never kill the shared Steam client or close another user's Big Picture UI.
         // Only send a graceful termination request to the direct child we own.
-        if matches!(self.watch, Watch::Program) {
-            if let Some(child) = &mut self.child {
-                if child.try_wait().map_err(|e| e.to_string())?.is_none() {
-                    let pid = child.id() as libc::pid_t;
-                    // SAFETY: this positive PID belongs to our unreaped child. No
-                    // other thread waits on the handle or can release this PID.
-                    if pid <= 0 || unsafe { libc::kill(pid, libc::SIGTERM) } != 0 {
-                        return Err(std::io::Error::last_os_error().to_string());
-                    }
-                }
+        if matches!(self.watch, Watch::Program)
+            && let Some(child) = &mut self.child
+            && child.try_wait().map_err(|e| e.to_string())?.is_none()
+        {
+            let pid = child.id() as libc::pid_t;
+            // SAFETY: this positive PID belongs to our unreaped child. No
+            // other thread waits on the handle or can release this PID.
+            if pid <= 0 || unsafe { libc::kill(pid, libc::SIGTERM) } != 0 {
+                return Err(std::io::Error::last_os_error().to_string());
             }
         }
         self.watch = Watch::Ended;
@@ -245,6 +351,64 @@ mod tests {
 
     fn temp(label: &str) -> PathBuf {
         env::temp_dir().join(format!("cm-launch-{label}-{}", std::process::id()))
+    }
+
+    #[test]
+    fn icons_require_the_detected_program_and_exact_arguments() {
+        let resolve = |name: &str| Some(Path::new("/usr/bin").join(name));
+        let names = |path: &str, args: &[&str]| icon_names(&Target::Program {
+            path: path.into(), args: args.iter().map(|a| a.to_string()).collect(),
+        }, resolve);
+        assert_eq!(names("/usr/bin/heroic", &[]).unwrap()[0], "heroic.png");
+        assert_eq!(names("/usr/bin/lutris", &[]).unwrap()[0], "lutris.png");
+        assert_eq!(names("/usr/bin/flatpak", &["run", HEROIC]).unwrap()[0], "com.heroicgameslauncher.hgl.png");
+        assert_eq!(names("/usr/bin/flatpak", &["run", LUTRIS]).unwrap()[0], "net.lutris.Lutris.png");
+        assert_eq!(names("/custom/heroic", &[]), None);
+        assert_eq!(names("/usr/bin/lutris", &["lutris:rungameid/1"]), None);
+        assert_eq!(names("/usr/bin/flatpak", &["run", "some.other.App"]), None);
+        assert_eq!(names("/usr/bin/flatpak", &["run", LUTRIS, "game"]), None);
+        assert_eq!(icon(&Target::Game(42)), None);
+    }
+
+    #[test]
+    fn user_and_flatpak_icons_override_system_pixmaps_only_for_bounded_pngs() {
+        const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\x04\0\0\0\xb5\x1c\x0c\x02\
+            \0\0\0\x0bIDAT\x78\xda\x63\x64\xf8\x0f\0\x01\x05\x01\x01\x27\x18\xe3\x66\0\0\0\0IEND\xaeB\x60\x82";
+        let home = temp("icon roots");
+        fs::create_dir(&home).unwrap();
+        let data = home.join("xdg data");
+        let flatpak = home.join(".local/share/flatpak/exports/share");
+        let system = home.join("system");
+        let dirs = env::join_paths([Path::new("relative"), &system, &system]).unwrap();
+        let mut roots = icon_roots(Some(home.clone()), Some(data.clone()), Some(dirs));
+        assert_eq!(roots.pop(), Some("/var/lib/flatpak/exports/share".into()));
+        assert_eq!(roots, [data.clone(), data.join("flatpak/exports/share"), flatpak.clone(), system.clone()]);
+        let defaults = icon_roots(None, Some("relative".into()), None);
+        assert_eq!(defaults[0], Path::new("/usr/local/share"));
+        assert_eq!(defaults[1], Path::new("/usr/share"));
+
+        let names = icon_names(&Target::Steam, |_| panic!("must not launch Steam")).unwrap();
+        let local = data.join("icons/hicolor/256x256/apps/steam.png");
+        let exported = flatpak.join("icons/hicolor/128x128/apps/com.valvesoftware.Steam.png");
+        let pixmap = system.join("pixmaps/steam.png");
+        for file in [&local, &exported, &pixmap] { fs::create_dir_all(file.parent().unwrap()).unwrap(); }
+        fs::write(&pixmap, PNG).unwrap();
+        assert_eq!(find_icon(&roots, names), Some(pixmap.clone()));
+        std::os::unix::fs::symlink(&pixmap, &exported).unwrap();
+        fs::write(&local, PNG).unwrap();
+        assert_eq!(find_icon(&roots, names), Some(local.clone()));
+        let mut huge = PNG.to_vec();
+        huge[16..20].copy_from_slice(&1025u32.to_be_bytes());
+        fs::write(&local, huge).unwrap();
+        assert_eq!(find_icon(&roots, names), Some(exported));
+        fs::write(&local, &PNG[..PNG.len() - 1]).unwrap();
+        assert!(!bounded_png(&local));
+        let mut sparse = File::create(&local).unwrap();
+        sparse.write_all(PNG).unwrap();
+        sparse.seek(SeekFrom::Start(4 << 20)).unwrap();
+        sparse.write_all(&PNG[PNG.len() - 12..]).unwrap();
+        assert!(!bounded_png(&local));
+        fs::remove_dir_all(home).unwrap();
     }
 
     #[test]

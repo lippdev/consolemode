@@ -225,6 +225,23 @@ with tempfile.TemporaryDirectory(prefix="cm-launchers-") as directory:
     fixture("heroic")
     fixture("flatpak")
     fixture("custom app")
+    custom = tools / "custom app"
+    before = custom.read_bytes()
+    run(binary, "--add", custom)
+    run(binary, "--add", custom)
+    listing = json.loads(run(binary, "--list"))
+    assert [c["name"] for c in listing["cards"] if c["custom"]] == ["custom app"]
+    for locale, expected in [("pt_BR", "pt-BR"), ("en_GB", "en-US"), ("es_MX", "es-ES"),
+                             ("de_AT", "de-DE"), ("fr_CA", "fr-FR"), ("ru_RU", "ru-RU"), ("C", "en-US")]:
+        translated = subprocess.run([binary, "--list"], env=dict(env, LC_ALL=locale + ".UTF-8"),
+                                    capture_output=True, text=True, check=True, timeout=15)
+        assert json.loads(translated.stdout)["language"] == expected, locale
+    print("Language resolution passed for all six catalogs and the fallback locale")
+    assert not trace.exists(), "registering an application launched it"
+    run(binary, "--remove", custom)
+    assert custom.read_bytes() == before and not trace.exists()
+    assert not any(c["custom"] for c in json.loads(run(binary, "--list"))["cards"])
+    print("Custom application registration, deduplication and safe removal passed")
     literals = ["My Game", "$HOME", "--stop", "a;b", ""]
     run(binary, "--run", str(tools / "custom app"), *literals)
     expect_args("custom app", *literals)

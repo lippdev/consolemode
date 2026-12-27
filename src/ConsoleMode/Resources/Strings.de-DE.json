@@ -1,4 +1,9 @@
 {
+  "V2LinuxCustomPicker": "Wähle eine ausführbare Datei für die Startseite. Sie wird erst beim Spielen geöffnet.",
+  "V2LinuxNoPortal": "Dateiauswahl nicht verfügbar. Prüfe das Desktop-Portal.",
+  "V2LinuxRemove": "Diese App von der Startseite entfernen? Die Datei bleibt erhalten.",
+  "V2LinuxCustomList": "Die App-Liste konnte nicht gelesen werden. Die Datei bleibt unverändert.",
+  "V2LinuxExecutable": "Wähle eine ausführbare Linux-Datei oder ein AppImage mit Ausführungsberechtigung.",
   "V2LinuxSteamMissing": "Installiere Steam über den Paketmanager oder Flatpak und aktualisiere die Geräteliste.",
   "V2LinuxBusy": "Es läuft bereits eine Sitzung.",
   "V2LinuxDisplay": "Die gewählte Anzeige ist nicht verfügbar. Prüfe die Verbindung und aktualisiere die Geräteliste.",

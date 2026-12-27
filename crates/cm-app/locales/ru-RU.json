@@ -1,4 +1,9 @@
 {
+  "Escolha um executável para adicionar ao Início. Ele só será aberto ao jogar.": "Выберите исполняемый файл для главного экрана. Он откроется только при нажатии «Играть».",
+  "O seletor de arquivos está indisponível. Verifique o portal do ambiente gráfico.": "Выбор файлов недоступен. Проверьте портал рабочего окружения.",
+  "Remover este app do Início? O arquivo não será apagado.": "Убрать это приложение с главного экрана? Файл останется на диске.",
+  "Não foi possível ler a lista de aplicativos. O arquivo foi preservado.": "Не удалось прочитать список приложений. Файл сохранён без изменений.",
+  "Escolha um arquivo executável do Linux ou um AppImage com permissão de execução.": "Выберите исполняемый файл Linux или AppImage с разрешением на запуск.",
   "Instale a Steam pelo sistema ou pelo Flatpak e atualize os dispositivos.": "Установите Steam через менеджер пакетов или Flatpak и обновите список устройств.",
   "Já existe uma sessão em andamento.": "Сеанс уже запущен.",
   "Não foi possível usar a tela selecionada. Verifique a conexão e atualize os dispositivos.": "Не удалось использовать выбранный экран. Проверьте подключение и обновите список устройств.",
@@ -387,7 +392,7 @@
   "Registrar links consolemode2alpha": "Зарегистрировать ссылки consolemode2alpha",
   "Relatar um problema": "Сообщить о проблеме",
   "Relatório de diagnóstico copiado. Cole-o na página que abriu; ele também está salvo em {0}.": "Отчёт диагностики скопирован. Вставьте его на открывшейся странице; он также сохранён в {0}.",
-  "Remover da Início": "Убрать с главной",
+  "Remover do Início": "Убрать с главной",
   "Resolução": "Разрешение",
   "Restam {0} de bateria. Conecte o cabo ou carregue o controle.": "Осталось {0} заряда. Подключите кабель или зарядите геймпад.",
   "Reunindo as informações do relatório…": "Собираем сведения для отчёта…",

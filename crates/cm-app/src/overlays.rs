@@ -1084,7 +1084,7 @@ impl Console {
                 .child(item(5, glyph::SETTINGS, t("Processo a acompanhar"), small(app.watch_process.clone()), cx))
                 .child(sep())
                 .child(item(6, glyph::SWAP_HORIZ, t("Mover na fileira"), div().into_any_element(), cx))
-                .child(item(7, glyph::VISIBILITY_OFF, t("Remover da Início"), div().into_any_element(), cx));
+                .child(item(7, glyph::VISIBILITY_OFF, t("Remover do Início"), div().into_any_element(), cx));
         } else if let Some(g) = game {
             let pin = if self.pinned.contains(&g.app_id) { t("Ligado") } else { t("Desligado") };
             menu = menu.child(sep())

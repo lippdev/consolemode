@@ -1,4 +1,9 @@
 {
+  "V2LinuxCustomPicker": "Elige un ejecutable para añadir a Inicio. Solo se abrirá cuando pulses Jugar.",
+  "V2LinuxNoPortal": "El selector de archivos no está disponible. Comprueba el portal del escritorio.",
+  "V2LinuxRemove": "¿Quitar esta aplicación de Inicio? Se conservará el archivo.",
+  "V2LinuxCustomList": "No se pudo leer la lista de aplicaciones. Se conservó el archivo original.",
+  "V2LinuxExecutable": "Elige un ejecutable de Linux o un AppImage con permiso de ejecución.",
   "V2LinuxSteamMissing": "Instala Steam con tu gestor de paquetes o Flatpak y actualiza los dispositivos.",
   "V2LinuxBusy": "Ya hay una sesión en curso.",
   "V2LinuxDisplay": "No se pudo usar la pantalla seleccionada. Comprueba la conexión y actualiza los dispositivos.",

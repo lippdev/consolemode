@@ -1,4 +1,9 @@
 {
+  "Escolha um executável para adicionar ao Início. Ele só será aberto ao jogar.": "Wähle eine ausführbare Datei für die Startseite. Sie wird erst beim Spielen geöffnet.",
+  "O seletor de arquivos está indisponível. Verifique o portal do ambiente gráfico.": "Dateiauswahl nicht verfügbar. Prüfe das Desktop-Portal.",
+  "Remover este app do Início? O arquivo não será apagado.": "Diese App von der Startseite entfernen? Die Datei bleibt erhalten.",
+  "Não foi possível ler a lista de aplicativos. O arquivo foi preservado.": "Die App-Liste konnte nicht gelesen werden. Die Datei bleibt unverändert.",
+  "Escolha um arquivo executável do Linux ou um AppImage com permissão de execução.": "Wähle eine ausführbare Linux-Datei oder ein AppImage mit Ausführungsberechtigung.",
   "Instale a Steam pelo sistema ou pelo Flatpak e atualize os dispositivos.": "Installiere Steam über den Paketmanager oder Flatpak und aktualisiere die Geräteliste.",
   "Já existe uma sessão em andamento.": "Es läuft bereits eine Sitzung.",
   "Não foi possível usar a tela selecionada. Verifique a conexão e atualize os dispositivos.": "Die gewählte Anzeige ist nicht verfügbar. Prüfe die Verbindung und aktualisiere die Geräteliste.",
@@ -387,7 +392,7 @@
   "Registrar links consolemode2alpha": "consolemode2alpha-Links registrieren",
   "Relatar um problema": "Problem melden",
   "Relatório de diagnóstico copiado. Cole-o na página que abriu; ele também está salvo em {0}.": "Diagnosebericht kopiert. Füge ihn in die geöffnete Seite ein; er ist auch unter {0} gespeichert.",
-  "Remover da Início": "Von der Startseite entfernen",
+  "Remover do Início": "Von der Startseite entfernen",
   "Resolução": "Auflösung",
   "Restam {0} de bateria. Conecte o cabo ou carregue o controle.": "Noch {0} Akku. Schließe das Kabel an oder lade den Controller auf.",
   "Reunindo as informações do relatório…": "Informationen für den Bericht werden gesammelt…",

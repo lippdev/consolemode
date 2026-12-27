@@ -1,4 +1,9 @@
 {
+  "V2LinuxCustomPicker": "Choose an executable to add to Home. It will only open when you press Play.",
+  "V2LinuxNoPortal": "File picker unavailable. Check your desktop portal.",
+  "V2LinuxRemove": "Remove this app from Home? The file will be kept.",
+  "V2LinuxCustomList": "Couldn’t read your app list. The file was kept intact.",
+  "V2LinuxExecutable": "Choose a Linux executable or an AppImage with execute permission.",
   "V2LinuxSteamMissing": "Install Steam using your package manager or Flatpak, then refresh devices.",
   "V2LinuxBusy": "A session is already running.",
   "V2LinuxDisplay": "Couldn’t use the selected display. Check the connection and refresh devices.",

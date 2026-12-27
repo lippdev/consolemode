@@ -1,4 +1,9 @@
 {
+  "V2LinuxCustomPicker": "Choisissez un exécutable à ajouter à l’accueil. Il ne s’ouvrira que lorsque vous choisirez Jouer.",
+  "V2LinuxNoPortal": "Sélecteur de fichiers indisponible. Vérifiez le portail de votre environnement de bureau.",
+  "V2LinuxRemove": "Retirer cette application de l’accueil ? Le fichier sera conservé.",
+  "V2LinuxCustomList": "Impossible de lire la liste des applications. Le fichier est resté intact.",
+  "V2LinuxExecutable": "Choisissez un exécutable Linux ou une AppImage avec le droit d’exécution.",
   "V2LinuxSteamMissing": "Installez Steam avec votre gestionnaire de paquets ou Flatpak, puis actualisez les périphériques.",
   "V2LinuxBusy": "Une session est déjà en cours.",
   "V2LinuxDisplay": "Écran sélectionné indisponible. Vérifiez la connexion et actualisez les périphériques.",

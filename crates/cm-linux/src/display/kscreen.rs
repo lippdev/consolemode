@@ -121,7 +121,7 @@ pub(super) fn args(live: &Layout, desired: &Layout) -> Result<Vec<String>, Strin
         let prefix = format!("output.{}", h.name);
         if !now.active { args.push(format!("{prefix}.enable")); }
         let mode = h.resolve(now)?;
-        if !now.active || now.mode.as_ref().is_none_or(|m| !m.same_as(mode)) {
+        if !now.active || now.mode.as_ref().is_none_or(|m| m.id != mode.id) {
             args.push(format!("{prefix}.mode.{}", mode.id));
         }
         if !now.active || now.rotation != h.rotation {

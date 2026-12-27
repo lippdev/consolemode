@@ -24,6 +24,7 @@ struct Choice {
 
 struct Card {
     name: String,
+    custom: bool,
     cover: Option<PathBuf>,
     hero: Option<PathBuf>,
     target: Target,
@@ -52,19 +53,28 @@ fn message(problem: Problem) -> String {
     }.into()
 }
 
-fn cards() -> Vec<Card> {
+fn cards(programs: Vec<PathBuf>) -> Vec<Card> {
     let mut cards = vec![Card {
         name: "Steam Big Picture".into(),
+        custom: false,
         target: Target::Steam,
-        cover: None,
+        cover: launcher::icon(&Target::Steam),
         hero: None,
     }];
     for (name, target) in launcher::detected_programs() {
-        cards.push(Card { name: name.into(), cover: None, hero: None, target });
+        cards.push(Card { name: name.into(), custom: false, cover: launcher::icon(&target), hero: None, target });
+    }
+    for path in programs {
+        let Some(filename) = path.file_name().and_then(|s| s.to_str()) else { continue };
+        let name = filename.strip_suffix(".AppImage").filter(|s| !s.is_empty()).unwrap_or(filename).to_string();
+        let target = Target::Program { path, args: Vec::new() };
+        if cards.iter().any(|c| c.target == target) { continue; }
+        cards.push(Card { name, custom: true, cover: None, hero: None, target });
     }
     if let Some(root) = cm_platform::steam::steam_dir() {
         for game in cm_platform::steam::recent_games(&root, 32) {
             cards.push(Card {
+                custom: false,
                 name: game.name, cover: game.cover, hero: game.hero,
                 target: Target::Game(game.app_id),
             });
@@ -75,9 +85,14 @@ fn cards() -> Vec<Card> {
 
 fn inventory(recover: bool) -> Model {
     let mut warning = None;
+    let mut programs = Vec::new();
     let settings = match Paths::discover() {
         Ok(paths) => {
             if recover && let Err(e) = session::recover(&paths) { warning = Some(message(e)); }
+            programs = paths.programs().unwrap_or_else(|_| {
+                warning.get_or_insert_with(|| t("Não foi possível ler a lista de aplicativos. O arquivo foi preservado.").into());
+                Vec::new()
+            });
             paths.load().unwrap_or_else(|_| {
                 warning.get_or_insert_with(|| message(Problem::Profile));
                 Settings::default()
@@ -115,10 +130,34 @@ fn inventory(recover: bool) -> Model {
     if !settings.sink.is_empty() && !sinks.iter().any(|x| x.id == settings.sink) {
         warning.get_or_insert_with(|| message(Problem::Audio));
     }
-    Model { settings, cards: cards(), screens, modes, sinks, warning, backend }
+    Model { settings, cards: cards(programs), screens, modes, sinks, warning, backend }
 }
 
 fn load() -> Model { inventory(true) }
+
+fn program_error(e: std::io::Error) -> String {
+    use std::io::ErrorKind;
+    match e.kind() {
+        ErrorKind::WouldBlock => message(Problem::Busy),
+        ErrorKind::InvalidInput => t("Escolha um arquivo executável do Linux ou um AppImage com permissão de execução.").into(),
+        ErrorKind::InvalidData => t("Não foi possível ler a lista de aplicativos. O arquivo foi preservado.").into(),
+        ErrorKind::NotFound => t("O aplicativo não foi encontrado. Adicione o executável novamente.").into(),
+        _ => t("Não foi possível salvar as alterações. Confira o espaço livre e as permissões da pasta.").into(),
+    }
+}
+
+fn add_program(path: PathBuf) -> Result<(), String> {
+    if launcher::detected_programs().iter().any(|(_, target)| {
+        matches!(target, Target::Program { path: p, args } if p == &path && args.is_empty())
+    }) {
+        return Ok(());
+    }
+    Paths::discover().and_then(|p| p.add_program(path)).map_err(program_error)
+}
+
+fn remove_program(path: PathBuf) -> Result<(), String> {
+    Paths::discover().and_then(|p| p.remove_program(&path)).map_err(program_error)
+}
 
 fn save(settings: &Settings) -> Result<(), String> {
     Paths::discover().and_then(|paths| paths.save(settings)).map_err(|e| {

@@ -1,4 +1,9 @@
 {
+  "Escolha um executável para adicionar ao Início. Ele só será aberto ao jogar.": "Choose an executable to add to Home. It will only open when you press Play.",
+  "O seletor de arquivos está indisponível. Verifique o portal do ambiente gráfico.": "File picker unavailable. Check your desktop portal.",
+  "Remover este app do Início? O arquivo não será apagado.": "Remove this app from Home? The file will be kept.",
+  "Não foi possível ler a lista de aplicativos. O arquivo foi preservado.": "Couldn’t read your app list. The file was kept intact.",
+  "Escolha um arquivo executável do Linux ou um AppImage com permissão de execução.": "Choose a Linux executable or an AppImage with execute permission.",
   "Instale a Steam pelo sistema ou pelo Flatpak e atualize os dispositivos.": "Install Steam using your package manager or Flatpak, then refresh devices.",
   "Já existe uma sessão em andamento.": "A session is already running.",
   "Não foi possível usar a tela selecionada. Verifique a conexão e atualize os dispositivos.": "Couldn’t use the selected display. Check the connection and refresh devices.",
@@ -387,7 +392,7 @@
   "Registrar links consolemode2alpha": "Register consolemode2alpha links",
   "Relatar um problema": "Report a problem",
   "Relatório de diagnóstico copiado. Cole-o na página que abriu; ele também está salvo em {0}.": "Diagnostic report copied. Paste it into the page that opened; it is also saved at {0}.",
-  "Remover da Início": "Remove from Home",
+  "Remover do Início": "Remove from Home",
   "Resolução": "Resolution",
   "Restam {0} de bateria. Conecte o cabo ou carregue o controle.": "{0} left. Plug in the cable or charge the controller.",
   "Reunindo as informações do relatório…": "Gathering the report's information…",

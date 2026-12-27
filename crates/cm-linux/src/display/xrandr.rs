@@ -107,10 +107,10 @@ pub(super) fn args(live: &Layout, desired: &Layout) -> Result<Vec<String>, Strin
     }
     for h in desired.active() {
         let now = live.head(&h.name).ok_or("Output disconnected")?;
-        if now.matches(h) { continue; }
+        if h.matches(now) { continue; }
         args.extend(["--output".to_owned(), h.name.clone()]);
         let mode = h.resolve(now)?;
-        if !now.active || now.mode.as_ref().is_none_or(|m| !m.same_as(mode)) {
+        if !now.active || now.mode.as_ref().is_none_or(|m| m.id != mode.id) {
             args.extend(["--mode".to_owned(), mode.id.clone()]);
         }
         if !now.active || now.rotation != h.rotation {

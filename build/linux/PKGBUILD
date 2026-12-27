@@ -9,6 +9,7 @@ license=('AGPL-3.0-only')
 depends=('glibc' 'gcc-libs' 'fontconfig' 'libxkbcommon-x11' 'libxcb' 'libx11'
          'wayland' 'vulkan-icd-loader' 'libxrandr' 'libxi' 'dbus' 'systemd-libs')
 optdepends=('libkscreen: KDE Plasma 6' 'xorg-xrandr: X11' 'libpulse: PulseAudio / PipeWire'
+            'xdg-desktop-portal: File chooser' 'xdg-desktop-portal-kde: Plasma file chooser'
             'pipewire: pw-dump' 'wireplumber: wpctl' 'flatpak: Steam / Heroic / Lutris')
 options=('!debug' '!strip')
 source=('consolemode-linux-x86_64.tar.gz')

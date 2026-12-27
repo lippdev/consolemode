@@ -5,5 +5,6 @@ pub mod audio;
 mod command;
 pub mod display;
 pub mod launcher;
+mod programs;
 pub mod session;
 pub mod storage;

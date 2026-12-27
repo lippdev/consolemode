@@ -111,11 +111,15 @@ fn valid_name(value: &str) -> bool {
 }
 
 impl Head {
-    fn matches(&self, other: &Self) -> bool {
-        self.active == other.active && (!self.active || (
-            self.priority == other.priority && self.x == other.x && self.y == other.y
-                && self.rotation == other.rotation && (self.scale - other.scale).abs() < 0.0001
-                && self.mode.as_ref().zip(other.mode.as_ref()).is_some_and(|(a,b)| a.same_as(b))
+    fn matches(&self, live: &Self) -> bool {
+        self.active == live.active && (!self.active || (
+            self.priority == live.priority && self.x == live.x && self.y == live.y
+                && self.rotation == live.rotation && (self.scale - live.scale).abs() < 0.0001
+                // Preserve the native ID when two modes advertise the same
+                // dimensions and refresh. Only a unique replacement is safe.
+                && self.resolve(live).is_ok_and(|wanted| {
+                    live.mode.as_ref().is_some_and(|current| current.id == wanted.id)
+                })
         ))
     }
 
@@ -439,7 +443,7 @@ impl Layout {
         before_change: impl FnOnce() -> Result<(), String>,
         run: &mut Run<'_>,
     ) -> Result<(), String> {
-        if self.matches(desired) { return Ok(()); }
+        if desired.matches(self) { return Ok(()); }
         let args = self.args(desired)?;
         if self.active().any(|h| desired.head(&h.name).is_some_and(|d| d.active)) {
             before_change()?;

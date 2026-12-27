@@ -13,6 +13,7 @@ use super::{Choice, Key, Model, Panel, Phase, ROWS, Row, Settings, CONFIRM_SECON
 
 // Material Symbols Rounded, bundled by cm-ui. Works without a system emoji font.
 const WAVE: char = '\u{e766}';
+const REMOVE_CIRCLE: char = '\u{e15c}';
 const PAGE: usize = 9;
 const TILE: f32 = 137.;
 const FOCUSED: f32 = 196.;
@@ -161,7 +162,7 @@ impl Panel {
     }
 
     fn home(&self, ui: &Ui, model: &Model, cx: &mut Context<Self>) -> Div {
-        let len = model.cards.len() + 1;
+        let len = model.add_index() + 1;
         let first = page_start(self.selected, len);
         let end = (first + PAGE).min(len);
         let mut tiles = div().id("tiles").flex().items_start().gap(ui.u(17.))
@@ -194,10 +195,17 @@ impl Panel {
                     tile = tile.child(img(ImageSource::from(art.clone()))
                         .size(relative(if game { 1. } else { 0.62 }))
                         .rounded(ui.u(side * 0.16)).object_fit(if game { ObjectFit::Cover } else { ObjectFit::Contain }));
+                } else if c.custom {
+                    let initials = c.name.chars().filter(|c| c.is_alphanumeric()).take(2).collect::<String>();
+                    tile = if initials.is_empty() { tile.child(ui.icon(glyph::APPS, side * 0.53, color::ink())) }
+                        else { tile.child(title(ui, initials.to_uppercase(), side * 0.34)) };
                 } else {
                     let icon = if matches!(c.target, Target::Program { .. }) { glyph::APPS } else { glyph::SPORTS_ESPORTS };
                     tile = tile.child(ui.icon(icon, side * 0.53, color::ink()));
                 }
+            } else if index == model.add_index() {
+                tile = tile.bg(color::white(0.04)).border_dashed().border(ui.u(3.)).border_color(color::white(0.4))
+                    .child(ui.icon(glyph::ADD, side * 0.42, color::mute()));
             } else {
                 tile = tile.child(ui.icon(WAVE, side * 0.51, color::ink()));
             }
@@ -232,14 +240,18 @@ impl Panel {
             home = home.child(arrow);
         }
         let card = self.card(self.selected);
-        let (action, icon, caption) = if card.is_some() {
+        let (action, icon, caption) = if self.adding() {
+            (t("Escolher app"), glyph::FOLDER,
+                t("Escolha um executável para adicionar ao Início. Ele só será aberto ao jogar.").to_owned())
+        } else if card.is_some() {
             let hint = if self.controller.is_some() { self.exit_hint() }
                 else { t("Volte ao Console Mode para encerrar a sessão e restaurar o desktop.").to_owned() };
             (t("Jogar"), glyph::PLAY_ARROW, hint)
         } else {
             (t("Configurar sessão"), glyph::TUNE, t("Escolha o que cada tela faz durante a sessão.").to_owned())
         };
-        let name = card.map(|c| c.name.as_str()).unwrap_or(t("Boas-vindas"));
+        let name = if self.adding() { t("Adicionar app") }
+            else { card.map(|c| c.name.as_str()).unwrap_or(t("Boas-vindas")) };
         let heading = if name.chars().count() > 35 { 59. } else { 80. };
         let mut meta = div().flex().items_center();
         for (i, (key, value)) in [
@@ -255,6 +267,10 @@ impl Panel {
         if card.is_some() {
             actions = actions.child(button(ui, "configure", t("Configurar sessão"), glyph::TUNE, false)
                 .on_click(cx.listener(|this, _, _, cx| this.edit(true, cx))));
+        }
+        if self.removable().is_some() {
+            actions = actions.child(button(ui, "remove-app", t("Remover do Início"), REMOVE_CIRCLE, false)
+                .on_click(cx.listener(|this, _, window, cx| this.press(Key::Remove, window, cx))));
         }
         let hero = div().absolute().top(ui.u(264.)).left(ui.u(10.)).right(ui.u(10.))
             .child(title(ui, name, heading))
@@ -325,8 +341,15 @@ impl Panel {
 
     fn footer(&self, ui: &Ui, cx: &mut Context<Self>) -> Div {
         let editing = self.draft.is_some();
-        let accept = if editing { t("Selecionar") } else if self.selected == 0 { t("Configurar sessão") } else { t("Jogar") };
+        let accept = if editing { t("Selecionar") } else if self.selected == 0 { t("Configurar sessão") }
+            else if self.adding() { t("Escolher app") } else { t("Jogar") };
         let mut actions = div().flex().items_center().gap(ui.u(40.));
+        if self.removable().is_some() {
+            let shortcut = if self.controller.is_none() { "Del" } else if self.playstation { "Create" } else { "View" };
+            actions = actions.child(div().id("remove-hint").flex().items_center().gap(ui.u(12.)).cursor_pointer()
+                .child(ui.bumper(shortcut)).child(t("Remover do Início"))
+                .on_click(cx.listener(|this, _, window, cx| this.press(Key::Remove, window, cx))));
+        }
         for (id, key, text, pad, keyboard) in [
             ("ok", Key::Accept, accept, if self.playstation { "×" } else { "A" }, "↵"),
             ("back", Key::Back, t("Voltar"), if self.playstation { "○" } else { "B" }, "Esc"),
@@ -347,6 +370,8 @@ impl Panel {
     fn progress(&self, ui: &Ui, cx: &mut Context<Self>) -> Div {
         let (heading, detail) = match self.phase {
             Phase::Loading => (t("Verificando os dispositivos…"), None),
+            Phase::Picking(_) => (t("Escolher app"), None),
+            Phase::ConfirmRemoval => (t("Remover do Início"), self.removable().map(|path| path.display().to_string())),
             Phase::Saving => (t("Em andamento…"), None),
             Phase::Starting => (t("Preparando a sessão"), self.card(self.selected).map(|c| c.name.clone())),
             Phase::Confirm(since) => {
@@ -359,30 +384,43 @@ impl Panel {
         };
         let mut progress = div().absolute().left(ui.u(180.)).right(ui.u(180.)).top(ui.u(335.))
             .flex().flex_col().items_center().child(title(ui, heading, 54.));
+        if self.phase == Phase::ConfirmRemoval {
+            progress = progress.child(div().mt(ui.u(20.))
+                .child(body(ui, t("Remover este app do Início? O arquivo não será apagado."))));
+        }
         if let Some(detail) = detail { progress = progress.child(div().mt(ui.u(24.)).max_w_full().truncate().child(body(ui, detail))); }
         let mut buttons = div().mt(ui.u(46.)).flex().items_center().gap(ui.u(26.));
-        if matches!(self.phase, Phase::Confirm(_)) {
-            buttons = buttons.child(button(ui, "confirm", t("Sim, estou vendo"), glyph::CHECK_CIRCLE, true)
-                .on_click(cx.listener(|this, _, window, cx| {
-                    if matches!(this.phase, Phase::Confirm(_)) { this.press(Key::Accept, window, cx); }
+        let phase = self.phase;
+        let confirm = match phase {
+            Phase::Confirm(_) => Some((t("Sim, estou vendo"), glyph::CHECK_CIRCLE)),
+            Phase::ConfirmRemoval => Some((t("Remover do Início"), REMOVE_CIRCLE)),
+            _ => None,
+        };
+        if let Some((label, icon)) = confirm {
+            buttons = buttons.child(button(ui, "confirm", label, icon, true)
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    if this.phase == phase { this.press(Key::Accept, window, cx); }
                 })));
         }
-        if matches!(self.phase, Phase::Starting | Phase::Confirm(_) | Phase::Running) {
-            let stop = if self.phase == Phase::Running { t("Encerrar sessão") } else { t("Cancelar") };
-            buttons = buttons.child(button(ui, "stop", stop, glyph::POWER, false)
-                .on_click(cx.listener(|this, _, _, cx| this.stop(cx))));
+        if matches!(phase, Phase::Starting | Phase::Confirm(_) | Phase::Running | Phase::Picking(_) | Phase::ConfirmRemoval) {
+            let (stop, icon) = if phase == Phase::Running { (t("Encerrar sessão"), glyph::POWER) }
+                else { (t("Cancelar"), glyph::CHEVRON_LEFT) };
+            buttons = buttons.child(button(ui, "stop", stop, icon, false)
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    if this.phase == phase { this.press(Key::Back, window, cx); }
+                })));
         }
         progress = progress.child(buttons);
         if self.phase == Phase::Running && self.controller.is_some() {
             progress = progress.child(div().mt(ui.u(36.)).child(body(ui, self.exit_hint())));
-        } else if matches!(self.phase, Phase::Confirm(_)) {
+        } else if let Some((label, _)) = confirm {
             let (yes, no) = match (self.controller.is_some(), self.playstation) {
                 (false, _) => ("↵", "Esc"),
                 (true, true) => ("×", "○"),
                 (true, false) => ("A", "B"),
             };
             progress = progress.child(div().mt(ui.u(36.)).gap(ui.u(40.)).flex().text_size(ui.u(23.))
-                .child(ui.hint(Glyph::Text(yes), t("Sim, estou vendo"), None))
+                .child(ui.hint(Glyph::Text(yes), label, None))
                 .child(ui.hint(Glyph::Text(no), t("Cancelar"), None)));
         }
         progress

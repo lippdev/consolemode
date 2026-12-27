@@ -16,7 +16,7 @@ use sdl3::{
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Key {
-    Left, Right, Up, Down, Accept, Back, Tab, Refresh, Fullscreen, ExitSession,
+    Left, Right, Up, Down, Accept, Back, Tab, Refresh, Fullscreen, Remove, ExitSession,
 }
 
 pub enum Input {
@@ -72,13 +72,14 @@ struct Device {
     pad: Gamepad,
     stick: Stick,
     exit: HoldTracker,
+    view_down: Option<Duration>,
 }
 
 impl Device {
     fn new(id: JoystickId, pad: Gamepad) -> Self {
         let mut exit = HoldTracker::new();
         exit.set(BACK | START, Duration::from_secs(1));
-        Self { id, pad, stick: Stick::default(), exit }
+        Self { id, pad, stick: Stick::default(), exit, view_down: None }
     }
 
     fn connected(&self) -> Input {
@@ -95,9 +96,23 @@ impl Device {
         }
     }
 
+    // View/Select is a shortcut only on a short, standalone release. A second
+    // button cancels the tap, as does handing input over to a game.
+    fn button_down(&mut self, button: Button, now: Duration) -> Option<Key> {
+        self.view_down = (button == Button::Back && !self.pad.button(Button::Start)).then_some(now);
+        button_key(button)
+    }
+
+    fn view_up(&mut self, now: Duration) -> Option<Key> {
+        let start = self.view_down.take()?;
+        (now.saturating_sub(start) < Duration::from_millis(650)
+            && !self.pad.button(Button::Start)).then_some(Key::Remove)
+    }
+
     fn poll(&mut self, running: bool, now: Duration) -> Option<Key> {
         self.exit.set_enabled(running);
         if running {
+            self.view_down = None;
             let chord = self.pad.button(Button::Back) && self.pad.button(Button::Start);
             self.exit.poll(chord, now).then_some(Key::ExitSession)
         } else {
@@ -157,7 +172,15 @@ pub fn spawn() -> (Playing, mpsc::UnboundedReceiver<Input>) {
                         }
                     }
                     Event::GamepadButtonDown { which, button, .. } if !playing.get() => {
-                        if let (Some(d), Some(key)) = (devices.iter().find(|d| d.id == which), button_key(button)) {
+                        let Some(d) = devices.iter_mut().find(|d| d.id == which) else { continue };
+                        if let Some(key) = d.button_down(button, started.elapsed()) {
+                            d.activate(&mut active, &send);
+                            send(Input::Press(key));
+                        }
+                    }
+                    Event::GamepadButtonUp { which, button: Button::Back, .. } if !playing.get() => {
+                        let Some(d) = devices.iter_mut().find(|d| d.id == which) else { continue };
+                        if let Some(key) = d.view_up(started.elapsed()) {
                             d.activate(&mut active, &send);
                             send(Input::Press(key));
                         }
@@ -223,6 +246,13 @@ mod tests {
         let source = sticks.open(id).unwrap();
         let mut device = Device::new(id, pads.open(id).unwrap());
         let ms = Duration::from_millis;
+        assert_eq!(device.button_down(Button::Back, ms(0)), None);
+        assert_eq!(device.view_up(ms(100)), Some(Key::Remove));
+        assert_eq!(device.button_down(Button::Back, ms(200)), None);
+        assert_eq!(device.button_down(Button::Start, ms(300)), None);
+        assert_eq!(device.view_up(ms(350)), None);
+        assert_eq!(device.button_down(Button::Back, ms(400)), None);
+        assert_eq!(device.view_up(ms(1400)), None);
         source.set_virtual_axis(Axis::LeftX as u32, 28_000).unwrap();
         source.set_virtual_button(Button::South as u32, true).unwrap();
         sticks.update();

@@ -243,6 +243,9 @@ pub fn run(
     if matches!(target, Target::Steam | Target::Game(_)) && !launcher::steam_available() {
         return Err(Problem::SteamMissing);
     }
+    if let Target::Program { path, .. } = target && !crate::programs::executable(path) {
+        return Err(Problem::Launch);
+    }
     let control = paths.listen().map_err(state_error)?;
     let mut journal = Journal::capture(settings)?;
     let watchdog = (!journal.empty()).then(Watchdog::arm).transpose().map_err(state_error)?;

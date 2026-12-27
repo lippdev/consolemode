@@ -227,6 +227,19 @@ fn timing_choices_preserve_precision_and_hide_unknown_or_ambiguous_modes() {
 }
 
 #[test]
+fn restoration_preserves_the_original_native_id_when_timings_are_identical() {
+    let mut data = plasma();
+    let mut alternate = data["outputs"][1]["modes"][1].clone();
+    alternate["id"] = "8".into();
+    data["outputs"][1]["modes"].as_array_mut().unwrap().push(alternate);
+    let saved = persisted(&read(Backend::KScreen, &data.to_string()).unwrap());
+    data["outputs"][1]["currentModeId"] = "8".into();
+    let live = read(Backend::KScreen, &data.to_string()).unwrap();
+    assert!(!saved.matches(&live));
+    assert!(live.args(&saved).unwrap().iter().any(|arg| arg == "output.HDMI-A-1.mode.5"));
+}
+
+#[test]
 fn only_a_known_exclusive_mode_can_reach_the_display_command() {
     let desktop = read(Backend::KScreen, PLASMA).unwrap();
     for (exclusive, key) in [

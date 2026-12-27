@@ -1,4 +1,9 @@
 {
+  "Escolha um executável para adicionar ao Início. Ele só será aberto ao jogar.": "Choisissez un exécutable à ajouter à l’accueil. Il ne s’ouvrira que lorsque vous choisirez Jouer.",
+  "O seletor de arquivos está indisponível. Verifique o portal do ambiente gráfico.": "Sélecteur de fichiers indisponible. Vérifiez le portail de votre environnement de bureau.",
+  "Remover este app do Início? O arquivo não será apagado.": "Retirer cette application de l’accueil ? Le fichier sera conservé.",
+  "Não foi possível ler a lista de aplicativos. O arquivo foi preservado.": "Impossible de lire la liste des applications. Le fichier est resté intact.",
+  "Escolha um arquivo executável do Linux ou um AppImage com permissão de execução.": "Choisissez un exécutable Linux ou une AppImage avec le droit d’exécution.",
   "Instale a Steam pelo sistema ou pelo Flatpak e atualize os dispositivos.": "Installez Steam avec votre gestionnaire de paquets ou Flatpak, puis actualisez les périphériques.",
   "Já existe uma sessão em andamento.": "Une session est déjà en cours.",
   "Não foi possível usar a tela selecionada. Verifique a conexão e atualize os dispositivos.": "Écran sélectionné indisponible. Vérifiez la connexion et actualisez les périphériques.",
@@ -387,7 +392,7 @@
   "Registrar links consolemode2alpha": "Enregistrer les liens consolemode2alpha",
   "Relatar um problema": "Signaler un problème",
   "Relatório de diagnóstico copiado. Cole-o na página que abriu; ele também está salvo em {0}.": "Rapport de diagnostic copié. Collez-le dans la page qui s'est ouverte ; il est aussi enregistré dans {0}.",
-  "Remover da Início": "Retirer de l'Accueil",
+  "Remover do Início": "Retirer de l'Accueil",
   "Resolução": "Résolution",
   "Restam {0} de bateria. Conecte o cabo ou carregue o controle.": "Il reste {0} de batterie. Branchez le câble ou rechargez la manette.",
   "Reunindo as informações do relatório…": "Rassemblement des informations du rapport…",

@@ -93,7 +93,7 @@ jobs:
       - name: Check shell syntax
         run: |
           for file in build/linux/*.sh build/linux/PKGBUILD; do bash -n "$file"; done
-          python3 -m py_compile build/linux/notices.py
+          python3 -m py_compile build/linux/*.py
       - name: Test the Linux engine independently of graphics
         run: cargo test --locked -p cm-linux
       - name: Lint the Linux engine

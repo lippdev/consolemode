@@ -1,4 +1,9 @@
 {
+  "Escolha um executável para adicionar ao Início. Ele só será aberto ao jogar.": "Elige un ejecutable para añadir a Inicio. Solo se abrirá cuando pulses Jugar.",
+  "O seletor de arquivos está indisponível. Verifique o portal do ambiente gráfico.": "El selector de archivos no está disponible. Comprueba el portal del escritorio.",
+  "Remover este app do Início? O arquivo não será apagado.": "¿Quitar esta aplicación de Inicio? Se conservará el archivo.",
+  "Não foi possível ler a lista de aplicativos. O arquivo foi preservado.": "No se pudo leer la lista de aplicaciones. Se conservó el archivo original.",
+  "Escolha um arquivo executável do Linux ou um AppImage com permissão de execução.": "Elige un ejecutable de Linux o un AppImage con permiso de ejecución.",
   "Instale a Steam pelo sistema ou pelo Flatpak e atualize os dispositivos.": "Instala Steam con tu gestor de paquetes o Flatpak y actualiza los dispositivos.",
   "Já existe uma sessão em andamento.": "Ya hay una sesión en curso.",
   "Não foi possível usar a tela selecionada. Verifique a conexão e atualize os dispositivos.": "No se pudo usar la pantalla seleccionada. Comprueba la conexión y actualiza los dispositivos.",
@@ -387,7 +392,7 @@
   "Registrar links consolemode2alpha": "Registrar enlaces consolemode2alpha",
   "Relatar um problema": "Informar de un problema",
   "Relatório de diagnóstico copiado. Cole-o na página que abriu; ele também está salvo em {0}.": "Informe de diagnóstico copiado. Pégalo en la página que se abrió; también está guardado en {0}.",
-  "Remover da Início": "Quitar de Inicio",
+  "Remover do Início": "Quitar de Inicio",
   "Resolução": "Resolución",
   "Restam {0} de bateria. Conecte o cabo ou carregue o controle.": "Queda {0} de batería. Conecta el cable o carga el mando.",
   "Reunindo as informações do relatório…": "Reuniendo la información del informe…",
