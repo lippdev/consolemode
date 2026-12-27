@@ -55,8 +55,21 @@ jobs:
           retention-days: 1
       - name: Check the portable core
         run: cargo test --locked -p cm-core
-      - name: Build the shared graphics dependencies
-        run: cargo build --locked -p cm-ui -p gpui_linux
+      - name: Build the shared graphics dependencies through the workspace
+        run: cargo build --locked -p cm-ui
+
+  legacy:
+    name: Legacy compatibility tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '8.0.x'
+      - run: dotnet test tests/ConsoleMode.Tests/ConsoleMode.Tests.csproj -c Release --nologo
 
   cachyos:
     name: CachyOS KDE runtime

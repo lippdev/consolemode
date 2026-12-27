@@ -1,0 +1,192 @@
+#!/usr/bin/env bash
+# Run only via runuser + dbus-run-session inside the disposable CachyOS job.
+set -euo pipefail
+[[ ${GITHUB_ACTIONS:-} == true && -f /.dockerenv && $EUID != 0 && $(id -un) == consolemode ]]
+[[ -n ${DBUS_SESSION_BUS_ADDRESS:-} && -d ${XDG_RUNTIME_DIR:-} && -O ${XDG_RUNTIME_DIR:-} ]]
+umask 077
+unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET QT_QPA_PLATFORM KSCREEN_BACKEND
+export XDG_CURRENT_DESKTOP=KDE XDG_SESSION_TYPE=wayland KDE_SESSION_VERSION=6
+export LIBGL_ALWAYS_SOFTWARE=1 QT_QUICK_BACKEND=software
+
+# Keep the job's private runtime dir for PipeWire. Give the compositor and client
+# a new home, Wayland socket, config, cache and session journal on every run.
+exec python -I -u - <<'PY'
+import json
+import os
+from pathlib import Path
+import signal
+import subprocess as sp
+import tempfile
+import time
+
+app = "/usr/bin/consolemode"
+
+
+def run(*args, timeout=12):
+    result = sp.run(args, capture_output=True, text=True, timeout=timeout)
+    if result.returncode:
+        raise RuntimeError(f"{args} exited {result.returncode}\n{result.stdout}\n{result.stderr}")
+    return result
+
+
+def wait_for(description, probe, child, timeout):
+    deadline = time.monotonic() + timeout
+    last = None
+    while time.monotonic() < deadline:
+        if child.poll() is not None:
+            raise RuntimeError(f"Process {child.args} exited {child.returncode} before {description}")
+        try:
+            last = probe()
+            if last:
+                return last
+        except (RuntimeError, ValueError, KeyError, sp.TimeoutExpired) as error:
+            last = str(error)
+        time.sleep(0.15)
+    raise TimeoutError(f"Waiting for {description}, last result {last!r}")
+
+
+def topology():
+    # Mode IDs can change. Compare the actual timings, scale, orientation,
+    # priority and position independently of Console Mode's own display APIs.
+    outputs = json.loads(run("kscreen-doctor", "-j", timeout=4).stdout)["outputs"]
+    active = {}
+    for out in outputs:
+        if not out["connected"] or not out.get("enabled", out["priority"] > 0):
+            continue
+        modes = {str(mode["id"]): mode for mode in out["modes"]}
+        mode = modes[str(out["currentModeId"])]
+        active[out["name"]] = dict(
+            priority=out["priority"], x=out["pos"]["x"], y=out["pos"]["y"],
+            size=mode["size"], millihz=round(mode["refreshRate"] * 1000),
+            scale=out["scale"], rotation=out["rotation"],
+        )
+    return active
+
+
+def initial_layout():
+    active = topology()
+    if sorted(out["priority"] for out in active.values()) != [1, 2]:
+        raise RuntimeError(f"Unexpected initial KWin outputs: {active}")
+    return active
+
+
+def check_layout(expected, timeout=8):
+    def probe():
+        actual = topology()
+        if actual != expected:
+            raise RuntimeError(f"Expected {expected}, saw {actual}")
+        return actual
+
+    print("KScreen:", wait_for("KWin topology", probe, kwin, timeout))
+
+
+def diagnostic():
+    # The dependency probe runs before the packaged binary exists.
+    run("kscreen-doctor", f"output.{primary}.disable",
+        f"output.{target}.position.0,0", f"output.{target}.priority.1")
+    check_layout(exclusive)
+    args = [f"output.{primary}.enable"]
+    for name in (primary, target):
+        out = desktop[name]
+        args += [f"output.{name}.position.{out['x']},{out['y']}",
+                 f"output.{name}.priority.{out['priority']}"]
+    run("kscreen-doctor", *args)
+    check_layout(desktop)
+    print("KWin virtual outputs and KScreen round trip passed (diagnostic only)")
+
+
+def session(crash):
+    path = home / ("crash.log" if crash else "session.log")
+    with path.open("w") as log:
+        client = sp.Popen([app, "--display", target, "--exclusive", "--run", "/usr/bin/sleep", "60"],
+                          stderr=log)
+
+    def event(name):
+        marker = f"CM_EVENT {name}"
+        wait_for(marker, lambda: marker in path.read_text(errors="replace"), client, 20)
+        print(marker)
+
+    try:
+        event("confirm")
+        check_layout(exclusive)
+        if crash:
+            # Kill only this client, before sleep is started. No restart or
+            # explicit recovery command may help the independent watchdog.
+            client.kill()
+            if client.wait(timeout=5) != -signal.SIGKILL:
+                raise RuntimeError("Client escaped SIGKILL")
+            check_layout(desktop, timeout=30)
+            print("Automatic recovery after SIGKILL passed")
+        else:
+            run(app, "--confirm")
+            event("running")
+            check_layout(exclusive)
+            run(app, "--stop")
+            if client.wait(timeout=20) != 0:
+                raise RuntimeError(f"Session exited {client.returncode}")
+            check_layout(desktop)
+            print("Exclusive session and stop passed")
+    finally:
+        if client.poll() is None:
+            client.kill()
+            client.wait(timeout=5)
+
+
+def check_app():
+    screens = json.loads(run(app, "--list", timeout=30).stdout)["screens"]
+    if sorted(screen["id"] for screen in screens) != sorted(desktop) or not all(
+        screen["label"].strip() for screen in screens
+    ):
+        raise RuntimeError(f"Unexpected monitor list: {screens}")
+    print("Console Mode:", screens)
+    ui = run(app, "--quit-after", "5", timeout=35)
+    for marker in ("Linux: first render", "Linux: library ready"):
+        if marker not in ui.stderr:
+            raise RuntimeError(f"Missing {marker}\n{ui.stderr}")
+        print(marker)
+    session(crash=False)
+    session(crash=True)
+
+
+with tempfile.TemporaryDirectory(prefix="cm-wayland-", dir="/tmp") as root:
+    home = Path(root)
+    os.environ["HOME"] = root
+    for key in ("CONFIG", "DATA", "STATE", "CACHE"):
+        directory = home / key.lower()
+        directory.mkdir()
+        os.environ[f"XDG_{key}_HOME"] = str(directory)
+    socket = f"wayland-cm-{os.getpid()}"
+    if (Path(os.environ["XDG_RUNTIME_DIR"]) / socket).exists():
+        raise RuntimeError("A new Wayland socket is required")
+    with (home / "kwin.log").open("w") as log:
+        kwin = sp.Popen(["kwin_wayland", "--virtual", "--output-count", "2",
+                         "--width", "1280", "--height", "720", "--socket", socket],
+                        stdout=log, stderr=sp.STDOUT)
+    try:
+        os.environ.update(WAYLAND_DISPLAY=socket, QT_QPA_PLATFORM="wayland")
+        desktop = wait_for("two active KWin virtual outputs", initial_layout, kwin, 35)
+        print("Initial KScreen:", desktop)
+        primary, target = sorted(desktop, key=lambda name: desktop[name]["priority"])
+        exclusive = {target: dict(desktop[target], priority=1, x=0, y=0)}
+        if Path(app).exists():
+            check_app()
+        else:
+            diagnostic()
+    except Exception:
+        if kwin.poll() is None:
+            try:
+                print("KScreen probe:", run("kscreen-doctor", "-j", timeout=4).stdout[:8000])
+            except (RuntimeError, sp.TimeoutExpired) as error:
+                print("KScreen probe failed:", error)
+        for path in sorted(home.glob("*.log")):
+            print(path.name, path.read_text(errors="replace")[-8000:])
+        raise
+    finally:
+        if kwin.poll() is None:
+            kwin.terminate()
+            try:
+                kwin.wait(timeout=5)
+            except sp.TimeoutExpired:
+                kwin.kill()
+                kwin.wait(timeout=5)
+PY

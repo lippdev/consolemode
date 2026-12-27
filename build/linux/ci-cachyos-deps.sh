@@ -13,4 +13,8 @@ pacman -Q cachyos-keyring libkscreen kwin pipewire-pulse wireplumber
 # Drop it in this disposable image instead of granting the container privileges.
 if [[ -n $(getcap /usr/bin/kwin_wayland) ]]; then setcap -r /usr/bin/kwin_wayland; fi
 useradd -m -s /bin/bash consolemode
-runuser -u consolemode -- kwin_wayland --help
+runtime=/run/user/$(id -u consolemode)
+install -d -o consolemode -g consolemode -m 0700 "$runtime"
+cd /home/consolemode
+runuser -u consolemode -- env GITHUB_ACTIONS=true XDG_RUNTIME_DIR="$runtime" \
+    dbus-run-session -- bash /scripts/ci-wayland.sh
