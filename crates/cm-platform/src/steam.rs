@@ -52,7 +52,7 @@ pub fn recent_games(steam: &Path, limit: usize) -> Vec<Game> {
         .into_iter()
         .flat_map(|lib| fs::read_dir(lib.join("steamapps")).into_iter().flatten().flatten())
         .filter(|e| e.file_name().to_string_lossy().starts_with("appmanifest_"))
-        .filter_map(|e| parse_manifest(&fs::read_to_string(e.path()).ok()?))
+        .filter_map(read_manifest)
         .filter(|(app_id, name, _)| is_game(*app_id, name))
         .filter_map(|(app_id, name, last_played)| {
             let art = Art::find(&cache.join(app_id.to_string()));
@@ -72,6 +72,22 @@ pub fn recent_games(steam: &Path, limit: usize) -> Vec<Game> {
     }
     games.truncate(limit);
     games
+}
+
+fn read_manifest(entry: fs::DirEntry) -> Option<(u32, String, u64)> {
+    // Steam leaves backups and partial writes next to game manifests. Never
+    // present these as installed games, or block the library scan on a pipe.
+    #[cfg(target_os = "linux")]
+    let expected = {
+        let name = entry.file_name();
+        let id = name.to_str()?.strip_prefix("appmanifest_")?.strip_suffix(".acf")?;
+        if !entry.file_type().ok()?.is_file() || !id.bytes().all(|b| b.is_ascii_digit()) { return None; }
+        id.parse::<u32>().ok()?
+    };
+    let manifest = parse_manifest(&fs::read_to_string(entry.path()).ok()?)?;
+    #[cfg(target_os = "linux")]
+    if expected == 0 || manifest.0 != expected { return None; }
+    Some(manifest)
 }
 
 fn library_folders(steam: &Path) -> Vec<PathBuf> {
@@ -199,6 +215,10 @@ mod tests {
         game(&apps, 30, "Steam Linux Runtime 3.0 (sniper)", 200, 4);
         game(&apps, 40, "Proton 9.0", 200, 4);
         game(&apps, 50, "Incomplete", 300, 2);
+        for name in ["appmanifest_60.acf.bak", "appmanifest_60.acf.tmp", "appmanifest_70.acf"] {
+            fs::write(apps.join(name), "\"appid\" \"60\"\n\"name\" \"Backup\"\n").unwrap();
+        }
+        game(&apps, 0, "Invalid game", 400, 4);
         let art = home.join("appcache/librarycache/10/hash");
         fs::create_dir_all(&art).unwrap();
         fs::write(art.join("library_hero.jpg"), b"image").unwrap();

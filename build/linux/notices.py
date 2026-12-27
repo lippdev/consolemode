@@ -38,7 +38,8 @@ for dep in sorted((packages[k] for k in seen if packages[k]["source"]), key=lamb
 (directory / "THIRD_PARTY_NOTICES.md").write_text(
     "# Console Mode for Linux\n\n"
     "GPUI and Material Symbols Rounded are covered by Apache-2.0. "
-    "The bundled Source Sans 3 and Plus Jakarta Sans fonts use OFL-1.1. "
+    "Console Mode Text and Console Mode Display are static instances derived from "
+    "Source Sans 3 and Plus Jakarta Sans respectively, distributed under OFL-1.1. "
     "The statically linked SDL3 library uses the zlib license.\n\n"
     "| Rust dependency | Version | License | Source |\n"
     "| --- | --- | --- | --- |\n" + "\n".join(rows) + "\n",

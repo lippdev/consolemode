@@ -10,21 +10,36 @@ use gpui::{
     App, BoxShadow, Div, FontWeight, Hsla, IntoElement, ParentElement, Pixels, SharedString, Size, Styled, div, px, rgb, rgba,
 };
 
-/// Shared text family for the app's headings and body.
+#[cfg(not(target_os = "linux"))]
 pub const FONT: &str = "Source Sans 3";
-const FONT_BYTES: &[u8] = include_bytes!("../assets/fonts/SourceSans3-Variable.ttf");
+#[cfg(not(target_os = "linux"))]
 pub const LAUNCHER_TITLE_FONT: &str = "Plus Jakarta Sans";
-const LAUNCHER_TITLE_FONT_BYTES: &[u8] = include_bytes!("../assets/fonts/PlusJakartaSans-Variable.ttf");
+#[cfg(not(target_os = "linux"))]
+const TEXT_FACES: &[(&str, &[u8])] = &[
+    (FONT, include_bytes!("../assets/fonts/SourceSans3-Variable.ttf")),
+    (LAUNCHER_TITLE_FONT, include_bytes!("../assets/fonts/PlusJakartaSans-Variable.ttf")),
+];
+
+// The Linux text renderer can draw the lightest axis value even for bold labels.
+// These static weights come from the same two OFL sources via build/linux/fonts.py.
+#[cfg(target_os = "linux")]
+pub const FONT: &str = "Console Mode Text";
+#[cfg(target_os = "linux")]
+pub const LAUNCHER_TITLE_FONT: &str = "Console Mode Display";
+#[cfg(target_os = "linux")]
+const TEXT_FACES: &[(&str, &[u8])] = &[
+    (FONT, include_bytes!("../assets/fonts/linux/ConsoleModeText-Regular.ttf")),
+    (FONT, include_bytes!("../assets/fonts/linux/ConsoleModeText-SemiBold.ttf")),
+    (FONT, include_bytes!("../assets/fonts/linux/ConsoleModeText-Bold.ttf")),
+    (LAUNCHER_TITLE_FONT, include_bytes!("../assets/fonts/linux/ConsoleModeDisplay-Bold.ttf")),
+];
+
 pub const ICON_FONT: &str = "Material Symbols Rounded Filled";
 const ICON_FONT_BYTES: &[u8] = include_bytes!("../assets/fonts/MaterialSymbolsRounded-Filled.ttf");
 
 /// Registers the bundled text and icon fonts. Call once at startup.
 pub fn init(cx: &mut App) {
-    for (family, bytes) in [
-        (FONT, FONT_BYTES),
-        (LAUNCHER_TITLE_FONT, LAUNCHER_TITLE_FONT_BYTES),
-        (ICON_FONT, ICON_FONT_BYTES),
-    ] {
+    for (family, bytes) in TEXT_FACES.iter().copied().chain([(ICON_FONT, ICON_FONT_BYTES)]) {
         if let Err(e) = cx.text_system().add_fonts(vec![Cow::Borrowed(bytes)]) {
             eprintln!("font {family}: {e}");
         }

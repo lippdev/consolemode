@@ -55,8 +55,10 @@ function Read-TransitionProfile {
 
 function Assert-TransitionState([string]$Version, [string]$Previous, [string]$Installer, [string]$Stage) {
     $product = if ($Version.Contains('-')) { 'Console Mode 2.0 Beta' } else { 'Console Mode' }
-    if ((Get-Item -LiteralPath $Installer).VersionInfo.ProductName -ne $product) {
-        throw "Setup product mismatch for $Version"
+    $setupInfo = [Diagnostics.FileVersionInfo]::GetVersionInfo($Installer)
+    # Inno Setup uses padded string resources in its setup loader.
+    if (([string]$setupInfo.ProductName).TrimEnd() -ne $product) {
+        throw "Setup product mismatch for $Version. Expected '$product', read '$($setupInfo.ProductName)' ($($setupInfo.FileDescription))."
     }
     Clear-Content -LiteralPath $log
     Invoke-TransitionSetup $Installer
