@@ -2,7 +2,15 @@ name: Console Mode 2 Beta Build
 
 on:
   push:
-    branches: [v2-config]
+    branches: [v2-config, feat/v2-linux-cachyos]
+    paths-ignore:
+      - 'crates/cm-linux/**'
+      - 'crates/cm-app/src/linux/**'
+      - 'build/linux/**'
+      - '.github/workflows/v2-linux.yml'
+      - 'docs/**'
+      - 'README*.md'
+      - 'CHANGELOG*.md'
   workflow_dispatch:
 
 permissions:
@@ -10,12 +18,19 @@ permissions:
 
 jobs:
   package:
-    if: github.ref == 'refs/heads/v2-config'
+    if: github.ref == 'refs/heads/v2-config' || github.ref == 'refs/heads/feat/v2-linux-cachyos'
     runs-on: windows-2022
+    timeout-minutes: 55
+    env:
+      CM2_NO_UPDATE_CHECK: '1'
+      CM2_NO_OPEN: '1'
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+
+      - name: Check the legacy app and translations
+        run: dotnet test tests/ConsoleMode.Tests/ConsoleMode.Tests.csproj -c Release --nologo
 
       - name: Check out Alpha 2 for the upgrade test
         uses: actions/checkout@v7
