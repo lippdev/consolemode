@@ -1,0 +1,70 @@
+name: Console Mode 2 Linux
+
+on:
+  push:
+    branches: [feat/v2-linux-cachyos, v2-config]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-v2-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+  CARGO_PROFILE_DEV_OPT_LEVEL: '0'
+  CARGO_BUILD_JOBS: '3'
+  CARGO_TERM_COLOR: never
+
+jobs:
+  build:
+    name: Rust and GPUI on Linux x86_64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Native build dependencies
+        run: bash build/linux/ci-deps.sh
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cm2-linux-ubuntu24-v1-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          restore-keys: |
+            cm2-linux-ubuntu24-v1-${{ hashFiles('Cargo.lock') }}-
+            cm2-linux-ubuntu24-v1-
+      - name: Resolve the X11 and Wayland feature graph
+        run: cargo tree -p cm-app --features gpui_platform/x11,gpui_platform/wayland --depth 1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux-dependency-lock
+          path: Cargo.lock
+          retention-days: 1
+      - name: Check the portable core
+        run: cargo test --locked -p cm-core
+      - name: Build the UI primitives
+        run: cargo build --locked -p cm-ui
+
+  cachyos:
+    name: CachyOS KDE runtime
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Verify KDE and PipeWire on CachyOS
+        run: |
+          docker run --rm --env GITHUB_ACTIONS=true \
+            -v "$PWD/build/linux:/scripts:ro" \
+            cachyos/cachyos@sha256:2745acb0350680bc36300b55ccdafb9dd653a4a381e9150b6557608a605ff0b0 \
+            bash /scripts/ci-cachyos-deps.sh
