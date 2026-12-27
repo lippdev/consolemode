@@ -87,11 +87,12 @@ def crash(proc):
 
 
 @contextlib.contextmanager
-def session(*, sleep=False, fault=False):
+def session(*, sleep=False, fault=False, audio=None):
     # touch would complete immediately, leaving durable evidence of an
     # erroneously launched game even if Console Mode itself failed later.
     target = ["/usr/bin/sleep", "60"] if sleep else ["/usr/bin/touch", str(launched)]
-    args = [binary, "--display", "screen", "--exclusive", "--run", *target]
+    output = ["--audio", audio] if audio else []
+    args = [binary, "--display", "screen", "--exclusive", *output, "--run", *target]
     with log.open("w") as stream:
         proc = sp.Popen(args, env=fault_env if fault else env, stdout=stream, stderr=sp.STDOUT,
                         stdin=sp.DEVNULL, start_new_session=True)
@@ -238,6 +239,38 @@ os.execv(real, [real, *args])
     print("X11 failed restoration retained both devices, blocked launch and recovered on retry")
 
 
+def drift_during_audio():
+    # Simulate an HDMI negotiation moving the primary after confirmation but
+    # before launch. All device calls other than the timing hook remain real.
+    name = f"cm_displays_{os.getpid()}"
+    module = run("pactl", "load-module", "module-null-sink", f"sink_name={name}")
+    shim = tools / "pactl"
+    try:
+        run("pactl", "set-default-sink", sink)
+        fault_env.update(CM_REAL_PACTL=shutil.which("pactl"), CM_TEST_SINK=name)
+        shim.write_text(f"#!{sys.executable}\n" + """
+import os, subprocess, sys
+args = sys.argv[1:]
+if args == ["set-default-sink", os.environ["CM_TEST_SINK"]]:
+    subprocess.run([os.environ["CM_REAL_XRANDR"], "--noprimary"], check=True)
+real = os.environ["CM_REAL_PACTL"]
+os.execv(real, [real, *args])
+""")
+        shim.chmod(0o700)
+        with session(fault=True, audio=name) as proc:
+            event(proc, "confirm")
+            assert primary()
+            run(binary, "--confirm")
+            finish(proc, code=1)
+            # An unrelated failure also exits 1. Require the layout recheck.
+            assert "Console Mode (Display)" in log.read_text(), "did not fail on display drift"
+        clean()
+        print("Display drift during HDMI audio negotiation blocked the game and restored sound")
+    finally:
+        shim.unlink(missing_ok=True)
+        run("pactl", "unload-module", module)
+
+
 def untouched_layout():
     run(xrandr, "--output", "screen", "--primary")
     with session() as proc:
@@ -273,6 +306,7 @@ with tempfile.TemporaryDirectory(prefix="cm-x11-") as root:
         cancel_and_timeout()
         crash_recovery()
         injected_failures()
+        drift_during_audio()
         untouched_layout()
     finally:
         if original:

@@ -11,6 +11,9 @@ use serde_json::Value;
 
 use super::command::run;
 
+/// An HDMI sink can take several seconds to appear after its TV wakes up.
+const SINK_WAIT: Duration = Duration::from_secs(10);
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Sink {
     pub id: String,
@@ -100,26 +103,122 @@ fn find<'a>(sinks: &'a [Output], id: &str) -> Result<Option<&'a Output>, String>
     Ok(first)
 }
 
-/// Called off the UI thread, after changing (or restoring) the screen layout.
-/// HDMI endpoints can become available a little later than their displays.
-pub fn set_default(id: &str) -> Result<(), String> {
-    if !name_ok(id) {
-        return Err("invalid audio sink".into());
+fn default_name(sinks: &[Output]) -> Result<Option<&str>, String> {
+    let mut defaults = sinks.iter().filter(|device| device.sink.default);
+    let first = defaults.next();
+    if defaults.next().is_some() {
+        return Err("ambiguous default audio sink".into());
     }
-    let deadline = Instant::now() + Duration::from_secs(3);
-    let node = loop {
-        let sinks = scan()?;
-        if let Some(target) = find(&sinks, id)? {
-            if target.sink.default {
+    Ok(first.map(|device| device.sink.id.as_str()))
+}
+
+pub(crate) fn current_default() -> Result<Option<String>, String> {
+    Ok(default_name(&scan()?)?.map(str::to_owned))
+}
+
+/// Lets recovery tell a removed device from a sound server it cannot reach.
+pub(crate) fn exists(id: &str) -> Result<bool, String> {
+    Ok(scan()?.iter().any(|device| device.sink.id == id))
+}
+
+/// Record the actual default immediately before the first write. A requested
+/// sink that is already selected does not give us ownership of the audio route.
+/// `cancelled` ends the wait for a sink which has not appeared yet.
+pub(crate) fn set_default_with_preflight(
+    id: &str,
+    before_change: impl FnOnce(Option<&str>) -> Result<(), String>,
+    cancelled: impl FnMut() -> bool,
+) -> Result<(), String> {
+    route(id, before_change, scan, switch, cancelled).map(|_| ())
+}
+
+pub fn set_default(id: &str) -> Result<(), String> {
+    set_default_with_preflight(id, |_| Ok(()), || false)
+}
+
+pub(crate) fn restore_default(id: &str, after_display: bool) -> Result<(), String> {
+    if !after_display {
+        return set_default(id);
+    }
+    settle_after_display(|| route(id, |_| Ok(()), scan, switch, || false), || thread::sleep(Duration::from_millis(350)))
+}
+
+// PipeWire may reroute playback *after* the compositor reports the desktop
+// restored. Require three further stable observations before clearing the journal.
+fn settle_after_display(
+    mut restore: impl FnMut() -> Result<bool, String>,
+    mut wait: impl FnMut(),
+) -> Result<(), String> {
+    restore()?;
+    let mut stable = 0;
+    for _ in 0..6 {
+        wait();
+        if restore()? {
+            stable = 0;
+        } else {
+            stable += 1;
+            if stable == 3 {
                 return Ok(());
             }
-            break target.node;
+        }
+    }
+    Err("audio routing did not settle after display restoration".into())
+}
+
+/// Probe until the sink appears, patience runs out or the user gives up.
+fn await_sink(
+    id: &str,
+    patience: Duration,
+    probe: &mut impl FnMut() -> Result<Vec<Output>, String>,
+    cancelled: &mut impl FnMut() -> bool,
+) -> Result<Vec<Output>, String> {
+    let deadline = Instant::now() + patience;
+    loop {
+        let sinks = probe()?;
+        if find(&sinks, id)?.is_some() {
+            return Ok(sinks);
         }
         if Instant::now() >= deadline {
             return Err("audio sink unavailable".into());
         }
+        if cancelled() {
+            return Err("audio sink wait cancelled".into());
+        }
         thread::sleep(Duration::from_millis(200));
+    }
+}
+
+/// Returns true only after an actual, verified switch. HDMI endpoints may
+/// become available a little later than their displays.
+fn route(
+    id: &str,
+    before_change: impl FnOnce(Option<&str>) -> Result<(), String>,
+    mut probe: impl FnMut() -> Result<Vec<Output>, String>,
+    change: impl FnOnce(&str, Option<u32>) -> Result<(), String>,
+    mut cancelled: impl FnMut() -> bool,
+) -> Result<bool, String> {
+    if !name_ok(id) {
+        return Err("invalid audio sink".into());
+    }
+    let sinks = await_sink(id, SINK_WAIT, &mut probe, &mut cancelled)?;
+    let target = find(&sinks, id)?.ok_or("audio sink unavailable")?;
+    if target.sink.default {
+        return Ok(false);
+    }
+    before_change(default_name(&sinks)?)?;
+    // A journal write may take time. Resolve transient WirePlumber IDs again
+    // so that a re-used ID cannot select an unrelated sink.
+    let node = if target.node.is_some() {
+        let fresh = probe()?;
+        find(&fresh, id)?.ok_or("audio sink disappeared")?.node
+    } else {
+        None
     };
+    change(id, node)?;
+    Ok(true)
+}
+
+fn switch(id: &str, node: Option<u32>) -> Result<(), String> {
     if let Some(node) = node {
         run("wpctl", &["set-default".into(), node.to_string()])?;
     } else {
@@ -181,6 +280,113 @@ mod tests {
             assert_eq!(device.node, Some(id));
             assert_eq!(device.sink, Sink { id: "hdmi".into(), label: "TV".into(), default: true });
         }
+    }
+
+    #[test]
+    fn already_default_does_not_arm_recovery_or_issue_a_command() {
+        let changed = route(
+            "desktop",
+            |_| panic!("unchanged sink must not be journaled"),
+            || pulse_sinks(r#"[{"name":"desktop"}]"#, "desktop"),
+            |_, _| panic!("unexpected audio command"),
+            || panic!("a present sink needs no wait"),
+        )
+        .unwrap();
+        assert!(!changed);
+    }
+
+    #[test]
+    fn audio_preflight_persists_the_current_route_before_any_switch() {
+        let probe = || pulse_sinks(r#"[{"name":"usb"},{"name":"tv"}]"#, "usb");
+        let result = route(
+            "tv",
+            |previous| {
+                assert_eq!(previous, Some("usb"));
+                Err("journal unavailable".into())
+            },
+            probe,
+            |_, _| panic!("must not change an unprotected desktop"),
+            || false,
+        );
+        assert_eq!(result.unwrap_err(), "journal unavailable");
+        let mut recorded = None;
+        let changed = route(
+            "tv",
+            |previous| {
+                recorded = previous.map(str::to_owned);
+                Ok(())
+            },
+            probe,
+            |target, node| {
+                assert_eq!((target, node), ("tv", None));
+                Ok(())
+            },
+            || false,
+        )
+        .unwrap();
+        assert!(changed);
+        assert_eq!(recorded.as_deref(), Some("usb"));
+    }
+
+    #[test]
+    fn transient_node_id_is_resolved_again_after_persistence() {
+        let mut nodes = [42, 87].into_iter();
+        route(
+            "tv",
+            |old| {
+                assert_eq!(old, Some("desktop"));
+                Ok(())
+            },
+            || {
+                Ok(vec![
+                    output("desktop", None, "desktop", Some(12)).unwrap(),
+                    output("tv", None, "desktop", nodes.next()).unwrap(),
+                ])
+            },
+            |_, node| {
+                assert_eq!(node, Some(87));
+                Ok(())
+            },
+            || false,
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn a_late_sink_is_awaited_until_it_appears_or_the_user_stops() {
+        let sinks = |names: &str| pulse_sinks(names, "desk");
+        let mut reads = 0;
+        let mut late = || {
+            reads += 1;
+            sinks(if reads < 2 { r#"[{"name":"desk"}]"# } else { r#"[{"name":"desk"},{"name":"tv"}]"# })
+        };
+        let found = await_sink("tv", Duration::from_secs(60), &mut late, &mut || false).unwrap();
+        assert_eq!((found.len(), reads), (2, 2));
+
+        let mut absent = || sinks(r#"[{"name":"desk"}]"#);
+        let mut checks = 0;
+        let mut stop = || {
+            checks += 1;
+            checks == 2
+        };
+        let cancelled = await_sink("tv", Duration::from_secs(60), &mut absent, &mut stop).unwrap_err();
+        assert_eq!((cancelled.as_str(), checks), ("audio sink wait cancelled", 2));
+        let expired = await_sink("tv", Duration::ZERO, &mut absent, &mut || false).unwrap_err();
+        assert_eq!(expired, "audio sink unavailable");
+
+        let result =
+            route("tv", |_| panic!("nothing to protect"), absent, |_, _| panic!("unexpected audio command"), || true);
+        assert_eq!(result.unwrap_err(), "audio sink wait cancelled");
+    }
+
+    #[test]
+    fn delayed_hdmi_switch_resets_the_stability_window() {
+        // The first read looked correct. A later poll had to switch it back.
+        let mut changes = [false, false, true, false, false, false].into_iter();
+        settle_after_display(|| Ok(changes.next().unwrap()), || {}).unwrap();
+        assert_eq!(changes.next(), None);
+        assert!(settle_after_display(|| Ok(true), || {}).is_err());
+        assert!(settle_after_display(|| Err("device disconnected".into()), || {}).is_err());
     }
 
     #[test]

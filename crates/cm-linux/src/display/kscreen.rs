@@ -125,7 +125,7 @@ pub(super) fn parse(text: &str) -> Result<Layout, String> {
             head.priority = head.priority.checked_add(1).ok_or("Invalid KScreen priority")?;
         }
     }
-    Ok(Layout { backend: Backend::KScreen, heads, framebuffer: None })
+    Ok(Layout { backend: Backend::KScreen, heads, framebuffer: None, stale: Vec::new() })
 }
 
 pub(super) fn args(live: &Layout, desired: &Layout) -> Result<Vec<String>, String> {

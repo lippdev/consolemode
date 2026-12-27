@@ -402,3 +402,173 @@ fn xrandr_refuses_panning_transforms_and_reflections_before_launch() {
         assert!(read(Backend::Xrandr, &bad).is_err());
     }
 }
+
+/// Runs a restore against a scripted server: `live` until the first write, then `after`.
+fn restore(saved: &Layout, live: &str, after: &str) -> (Result<(), String>, Vec<Vec<String>>) {
+    let mut writes = Vec::new();
+    let result = persisted(saved).restore_with(&mut |_, args| {
+        if args == ["-j"] || args == ["--query", "--verbose"] {
+            return Ok(if writes.is_empty() { live } else { after }.to_owned());
+        }
+        writes.push(args.to_vec());
+        Ok(String::new())
+    });
+    (result, writes)
+}
+
+// The monitor as xrandr reports it while switched off.
+fn desk_off(layout: &str) -> String {
+    layout.replace("DP-1 connected primary 1080x1920+0+0 (0x50) left (", "DP-1 connected (")
+}
+
+#[test]
+fn xrandr_turns_off_an_unplugged_tv_and_restores_with_every_output_dark() {
+    let live = desk_off(X11)
+        .replace("HDMI-1 connected 1920x1080+1080+0", "HDMI-1 disconnected primary 1920x1080+0+0")
+        .replace("current 3000 x 1920", "current 1920 x 1080");
+    let unplugged = X11.replace("HDMI-1 connected 1920x1080+1080+0 (0x52) normal (", "HDMI-1 disconnected (");
+    // Never save or switch away from such a desktop.
+    assert!(read(Backend::Xrandr, &live).is_err());
+
+    // The TV was off before the session: nothing remains to wait for.
+    let desk = X11
+        .replace("HDMI-1 connected 1920x1080+1080+0 (0x52) normal (", "HDMI-1 connected (")
+        .replace("current 3000 x 1920", "current 1080 x 1920");
+    let saved = read(Backend::Xrandr, &desk).unwrap();
+    let back = unplugged.replace("current 3000 x 1920", "current 1080 x 1920");
+    let (result, writes) = restore(&saved, &live, &back);
+    result.unwrap();
+    assert_eq!(writes.len(), 1);
+    assert!(writes[0].windows(3).any(|a| a == ["--output", "HDMI-1", "--off"]), "{writes:?}");
+    assert!(writes[0].windows(3).any(|a| a == ["--output", "DP-1", "--mode"]), "{writes:?}");
+
+    // The TV was part of the desktop: restore the monitor now and keep waiting.
+    let saved = read(Backend::Xrandr, X11).unwrap();
+    let (result, writes) = restore(&saved, &live, &unplugged);
+    assert_eq!(result.unwrap_err(), "Reconnect HDMI-1");
+    assert_eq!(writes.len(), 1);
+    assert!(writes[0].windows(3).any(|a| a == ["--output", "HDMI-1", "--off"]), "{writes:?}");
+
+    // A lingering primary flag without geometry is cleared as well.
+    let flagged = unplugged
+        .replace(" connected primary ", " connected ")
+        .replace("HDMI-1 disconnected (", "HDMI-1 disconnected primary (");
+    let (_, writes) = restore(&saved, &flagged, &unplugged);
+    assert!(writes[0].windows(3).any(|a| a == ["--output", "HDMI-1", "--off"]), "{writes:?}");
+    assert!(writes[0].contains(&"--primary".to_owned()));
+}
+
+#[test]
+fn xrandr_restores_a_desktop_when_no_output_is_lit() {
+    let dark = desk_off(X11).replace("HDMI-1 connected 1920x1080+1080+0 (0x52) normal (", "HDMI-1 connected (");
+    let (result, writes) = restore(&read(Backend::Xrandr, X11).unwrap(), &dark, X11);
+    result.unwrap();
+    assert_eq!(writes.len(), 1);
+    for output in ["DP-1", "HDMI-1"] {
+        assert!(writes[0].windows(2).any(|a| a == ["--output", output]), "{writes:?}");
+    }
+}
+
+#[test]
+fn a_missing_monitor_does_not_keep_the_others_dark() {
+    let saved = read(Backend::KScreen, PLASMA).unwrap();
+    let mut alone = plasma();
+    alone["outputs"].as_array_mut().unwrap().remove(1);
+    let mut dark = alone.clone();
+    dark["outputs"][0]["enabled"] = false.into();
+    dark["outputs"][0]["priority"] = 0.into();
+    let (result, writes) = restore(&saved, &dark.to_string(), &alone.to_string());
+    assert_eq!(result.unwrap_err(), "Reconnect HDMI-A-1");
+    assert_eq!(writes.len(), 1);
+    assert!(writes[0].contains(&"output.DP-1.enable".to_owned()));
+    assert!(!writes[0].iter().any(|a| a.contains("HDMI")));
+    // A retry has nothing left to change until the TV returns.
+    let (result, writes) = restore(&saved, &alone.to_string(), "");
+    assert_eq!(result.unwrap_err(), "Reconnect HDMI-A-1");
+    assert!(writes.is_empty());
+
+    // The remaining output counts as restored at the origin and as the primary.
+    let mut tv = plasma();
+    tv["outputs"].as_array_mut().unwrap().remove(0);
+    tv["outputs"][0]["pos"]["x"] = 0.into();
+    tv["outputs"][0]["priority"] = 1.into();
+    let (result, writes) = restore(&saved, &tv.to_string(), "");
+    assert_eq!(result.unwrap_err(), "Reconnect DP-1");
+    assert!(writes.is_empty());
+
+    // Never turn off the only lit screen when no saved monitor can replace it.
+    let mut desk = plasma();
+    desk["outputs"][1]["enabled"] = false.into();
+    desk["outputs"][1]["priority"] = 0.into();
+    let desk = read(Backend::KScreen, &desk.to_string()).unwrap();
+    let (result, writes) = restore(&desk, &tv.to_string(), "");
+    assert_eq!(result.unwrap_err(), "Reconnect DP-1");
+    assert!(writes.is_empty());
+}
+
+#[test]
+fn a_tv_in_standby_without_its_saved_mode_waits_alone() {
+    let saved = read(Backend::KScreen, PLASMA).unwrap();
+    let mut standby = plasma();
+    standby["outputs"][0]["enabled"] = false.into();
+    standby["outputs"][0]["priority"] = 0.into();
+    standby["outputs"][1]["currentModeId"] = "4".into();
+    standby["outputs"][1]["modes"].as_array_mut().unwrap().remove(1);
+    standby["outputs"][1]["priority"] = 1.into();
+    let mut back = standby.clone();
+    back["outputs"][0]["enabled"] = true.into();
+    back["outputs"][0]["priority"] = 1.into();
+    back["outputs"][1]["priority"] = 2.into();
+    let (result, writes) = restore(&saved, &standby.to_string(), &back.to_string());
+    assert_eq!(result.unwrap_err(), "Reconnect HDMI-A-1");
+    assert_eq!(writes.len(), 1);
+    assert!(writes[0].contains(&"output.DP-1.enable".to_owned()));
+    assert!(!writes[0].iter().any(|a| a.contains("HDMI")));
+}
+
+#[test]
+fn a_newly_plugged_monitor_neither_blocks_restoration_nor_gets_touched() {
+    let saved = read(Backend::KScreen, PLASMA).unwrap();
+    let mut newcomer = plasma()["outputs"][1].clone();
+    newcomer["name"] = "DP-3".into();
+    newcomer["pos"]["x"] = 1920.into();
+    newcomer["priority"] = 2.into();
+    let mut game = plasma();
+    game["outputs"][0]["enabled"] = false.into();
+    game["outputs"][0]["priority"] = 0.into();
+    game["outputs"][1]["pos"]["x"] = 0.into();
+    game["outputs"][1]["priority"] = 1.into();
+    game["outputs"].as_array_mut().unwrap().push(newcomer.clone());
+    let mut back = plasma();
+    newcomer["priority"] = 3.into();
+    back["outputs"].as_array_mut().unwrap().push(newcomer);
+    let (result, writes) = restore(&saved, &game.to_string(), &back.to_string());
+    result.unwrap();
+    assert_eq!(writes.len(), 1);
+    assert!(writes[0].contains(&"output.DP-1.enable".to_owned()));
+    assert!(!writes[0].iter().any(|a| a.contains("DP-3")), "{writes:?}");
+}
+
+#[test]
+fn xrandr_keeps_room_for_a_newly_plugged_monitor() {
+    let newcomer = concat!(
+        "DP-2 connected 1920x1080+1920+0 (0x52) normal (normal left inverted right x axis y axis) 600mm x 340mm\n",
+        "    Transform: 1.000000 0.000000 0.000000\n",
+        "               0.000000 1.000000 0.000000\n",
+        "               0.000000 0.000000 1.000000\n",
+        "  1920x1080 (0x52) 148.352MHz +HSync +VSync *current\n",
+        "        h: width  1920 start 2008 end 2052 total 2200 skew 0 clock 67.43KHz\n",
+        "        v: height 1080 start 1084 end 1089 total 1125        clock 59.94Hz\n",
+        "HDMI-2 disconnected",
+    );
+    let plugged = X11.replace("HDMI-2 disconnected", newcomer);
+    let game = desk_off(&plugged)
+        .replace("HDMI-1 connected 1920x1080+1080+0", "HDMI-1 connected primary 1920x1080+0+0")
+        .replace("current 3000 x 1920", "current 3840 x 1080");
+    let back = plugged.replace("current 3000 x 1920", "current 3840 x 1920");
+    let (result, writes) = restore(&read(Backend::Xrandr, X11).unwrap(), &game, &back);
+    result.unwrap();
+    assert_eq!(writes.len(), 1);
+    assert!(writes[0].windows(2).any(|a| a == ["--fb", "3840x1920"]), "{writes:?}");
+    assert!(!writes[0].contains(&"DP-2".to_owned()));
+}

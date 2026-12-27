@@ -34,6 +34,9 @@ pub enum Key {
 
 pub enum Input {
     Press(Key),
+    // The last time this particular pad was observed with A / cross released.
+    // A press already in the UI queue cannot acquire a newer timestamp.
+    Accept(Option<Instant>),
     Connected { name: String, playstation: bool },
     Disconnected,
 }
@@ -97,13 +100,14 @@ struct Device {
     stick: Stick,
     exit: HoldTracker,
     view_down: Option<Duration>,
+    south_up: Option<Instant>,
 }
 
 impl Device {
     fn new(id: JoystickId, pad: Gamepad) -> Self {
         let mut exit = HoldTracker::new();
         exit.set(BACK | START, Duration::from_secs(1));
-        Self { id, pad, stick: Stick::default(), exit, view_down: None }
+        Self { id, pad, stick: Stick::default(), exit, view_down: None, south_up: None }
     }
 
     fn connected(&self) -> Input {
@@ -137,9 +141,13 @@ impl Device {
         self.exit.set_enabled(running);
         if running {
             self.view_down = None;
+            self.south_up = None;
             let chord = self.pad.button(Button::Back) && self.pad.button(Button::Start);
             self.exit.poll(chord, now).then_some(Key::ExitSession)
         } else {
+            if !self.pad.button(Button::South) {
+                self.south_up = Some(Instant::now());
+            }
             self.stick.poll(self.pad.axis(Axis::LeftX), self.pad.axis(Axis::LeftY), now)
         }
     }
@@ -223,7 +231,11 @@ pub fn spawn() -> (Playing, mpsc::UnboundedReceiver<Input>) {
                         let Some(d) = devices.iter_mut().find(|d| d.id == which) else { continue };
                         if let Some(key) = d.button_down(button, started.elapsed()) {
                             d.activate(&mut active, &send);
-                            send(Input::Press(key));
+                            if key == Key::Accept {
+                                send(Input::Accept(d.south_up.take()));
+                            } else {
+                                send(Input::Press(key));
+                            }
                         }
                     }
                     Event::GamepadButtonUp { which, button: Button::Back, .. } if !playing.get() => {
@@ -315,17 +327,25 @@ mod tests {
         assert_eq!(device.view_up(ms(350)), None);
         assert_eq!(device.button_down(Button::Back, ms(400)), None);
         assert_eq!(device.view_up(ms(1400)), None);
+        assert_eq!(device.poll(false, ms(0)), None);
+        assert!(device.south_up.take().is_some());
         source.set_virtual_axis(Axis::LeftX as u32, 28_000).unwrap();
         source.set_virtual_button(Button::South as u32, true).unwrap();
         sticks.update();
         assert!(events.poll_iter().any(|e| matches!(e, Event::GamepadButtonDown { which, button, .. }
             if which == id && button_key(button) == Some(Key::Accept))));
         assert_eq!(device.poll(false, ms(0)), Some(Key::Right));
+        assert!(device.south_up.is_none(), "a held A cannot rearm confirmation");
+        source.set_virtual_button(Button::South as u32, false).unwrap();
+        sticks.update();
+        assert_eq!(device.poll(false, ms(1)), None);
+        assert!(device.south_up.is_some(), "releasing A arms a new press");
         for button in [Button::Back, Button::Start] {
             source.set_virtual_button(button as u32, true).unwrap();
         }
         sticks.update();
         assert_eq!(device.poll(true, ms(1)), None);
+        assert!(device.south_up.is_none());
         assert_eq!(device.poll(true, ms(1200)), None);
         source.set_virtual_button(Button::Start as u32, false).unwrap();
         sticks.update();

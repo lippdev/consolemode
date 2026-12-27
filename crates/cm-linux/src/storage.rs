@@ -79,25 +79,16 @@ impl Paths {
         self.journal().try_exists().unwrap_or(true)
     }
 
-    pub(crate) fn lock(&self) -> io::Result<File> {
-        private_dir(&self.state)?;
-        // An advisory lock dies with the process, including on SIGKILL. The inode stays put.
-        let lock = OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .read(true)
-            .write(true)
-            .mode(0o600)
-            .custom_flags(libc::O_NOFOLLOW)
-            .open(self.state.join("session.lock"))?;
-        lock.try_lock().map_err(io::Error::from)?;
-        Ok(lock)
+    pub(crate) fn lock(&self) -> io::Result<[File; 2]> {
+        // XDG state and runtime directories can be overridden independently.
+        // Serialize writers of either the same journal or the same control socket.
+        let runtime = self.socket.parent().ok_or_else(|| io::Error::other("Missing socket directory"))?;
+        Ok([lock_file(&self.state, "session.lock")?, lock_file(runtime, "control.lock")?])
     }
 
     pub(crate) fn listen(&self) -> io::Result<Control> {
         let path = &self.socket;
-        private_dir(path.parent().ok_or_else(|| io::Error::other("Missing socket directory"))?)?;
-        // Called only with the session lock held. Remove only an orphaned socket.
+        // Both locks are held until after Control drops. Remove only an orphaned socket.
         match fs::symlink_metadata(path) {
             Ok(m) if m.file_type().is_socket() => fs::remove_file(path)?,
             Ok(_) => return Err(io::Error::new(io::ErrorKind::AlreadyExists, "Unexpected control file")),
@@ -120,6 +111,24 @@ impl Drop for Control {
     fn drop(&mut self) {
         let _ = fs::remove_file(&self.path);
     }
+}
+
+fn lock_file(directory: &Path, name: &str) -> io::Result<File> {
+    private_dir(directory)?;
+    // An advisory lock dies with the process, including on SIGKILL. The inode stays put.
+    let lock = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(directory.join(name))?;
+    if !lock.metadata()?.is_file() {
+        return Err(io::Error::other("Expected a regular lock file"));
+    }
+    lock.try_lock().map_err(io::Error::from)?;
+    Ok(lock)
 }
 
 fn private_dir(path: &Path) -> io::Result<()> {
@@ -182,6 +191,27 @@ pub(crate) fn write_json(path: &Path, value: &impl Serialize) -> io::Result<()> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_different_profile_cannot_take_over_a_live_control_socket() {
+        let root = std::env::temp_dir().join(format!("cm-linux-control-{}", std::process::id()));
+        let first = Paths { config: root.join("prefs"), state: root.join("one"), socket: root.join("run/cmd") };
+        let second = Paths { state: root.join("two"), ..first.clone() };
+        let other_socket = Paths { socket: root.join("elsewhere/cmd"), ..first.clone() };
+        let guard = first.lock().unwrap();
+        let control = first.listen().unwrap();
+        assert_eq!(second.lock().unwrap_err().kind(), io::ErrorKind::WouldBlock);
+        assert_eq!(other_socket.lock().unwrap_err().kind(), io::ErrorKind::WouldBlock);
+        let mut message = [0];
+        UnixDatagram::unbound().unwrap().send_to(b"s", &second.socket).unwrap();
+        assert_eq!(control.socket.recv(&mut message).unwrap(), 1);
+        assert_eq!(message, *b"s");
+        drop(control);
+        drop(guard);
+        let _guard = second.lock().unwrap();
+        drop(second.listen().unwrap());
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn preserves_unknown_options_and_refuses_a_corrupt_profile_or_second_writer() {

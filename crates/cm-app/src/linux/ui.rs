@@ -12,8 +12,8 @@ use std::{
 use cm_linux::launcher::Target;
 use futures::StreamExt;
 use gpui::{
-    AnyWindowHandle, App, Bounds, Context, FocusHandle, KeyDownEvent, TitlebarOptions, Window, WindowBounds,
-    WindowDecorations, WindowOptions, prelude::*, px, size,
+    AnyWindowHandle, App, Bounds, Context, FocusHandle, KeyDownEvent, KeyUpEvent, TitlebarOptions, Window,
+    WindowBounds, WindowDecorations, WindowOptions, prelude::*, px, size,
 };
 
 use super::{
@@ -79,6 +79,9 @@ pub fn run(fullscreen: bool, quit_after: Option<u64>) {
                             panel.playstation = false;
                             cx.notify();
                         }
+                        Input::Accept(released) if accepts_pad(Key::Accept, window.is_window_active(), panel.phase) => {
+                            panel.accept(released, window, cx);
+                        }
                         Input::Press(key) if accepts_pad(key, window.is_window_active(), panel.phase) => {
                             panel.press(key, window, cx);
                         }
@@ -119,6 +122,74 @@ fn accepts_pad(key: Key, focused: bool, phase: Phase) -> bool {
         Key::ExitSession => phase == Phase::Running,
         Key::Remove => focused && phase == Phase::Ready,
         _ => focused && phase != Phase::Running,
+    }
+}
+
+fn accepts_keyboard(key: Key, held: bool) -> bool {
+    !held || matches!(key, Key::Left | Key::Right | Key::Up | Key::Down)
+}
+
+fn keyboard_key(name: &str) -> Option<Key> {
+    Some(match name {
+        "left" => Key::Left,
+        "right" => Key::Right,
+        "up" => Key::Up,
+        "down" => Key::Down,
+        "enter" | "space" => Key::Accept,
+        "escape" | "backspace" => Key::Back,
+        "delete" => Key::Remove,
+        "tab" | "pageup" | "pagedown" => Key::Tab,
+        "f5" => Key::Refresh,
+        "f11" => Key::Fullscreen,
+        _ => return None,
+    })
+}
+
+// GPUI's X11 client reports auto-repeat as ordinary key-downs (`is_held` stays
+// false) and drops the key-ups in between, so remember which accept key is down.
+// Losing focus must not forget it: a screen switch can move focus away and back
+// while Enter is still held. A missed release only costs the next press.
+#[derive(Default)]
+struct HeldAccept(Option<String>);
+
+impl HeldAccept {
+    fn down(&mut self, name: &str, key: Key, held: bool) -> bool {
+        if held {
+            return accepts_keyboard(key, true);
+        }
+        let accept = key == Key::Accept;
+        let repeat = accept && self.0.is_some();
+        // Any other key takes over the auto-repeat, so Enter cannot repeat again.
+        self.0 = accept.then(|| name.to_owned());
+        accepts_keyboard(key, repeat)
+    }
+
+    fn up(&mut self, name: &str) {
+        if self.0.as_deref() == Some(name) {
+            self.0 = None;
+        }
+    }
+}
+
+#[derive(Default)]
+struct DisplayPrompt {
+    rendered: Option<Instant>,
+    mouse_down: Option<Instant>,
+}
+
+impl DisplayPrompt {
+    fn begin_click(&mut self, single: bool, now: Instant) {
+        self.mouse_down = single.then_some(now);
+    }
+
+    // A short guard after the first frame absorbs rapid taps during the mode
+    // switch. Only this prompt requires a fresh input. Cancel is always available.
+    fn accepts(&self, since: Instant, input: Option<Instant>, now: Instant) -> bool {
+        let (Some(rendered), Some(input)) = (self.rendered, input) else { return false };
+        rendered >= since
+            && input.saturating_duration_since(rendered) >= Duration::from_millis(200)
+            && input <= now
+            && now.saturating_duration_since(since) < cm_linux::session::CONFIRM_TIMEOUT
     }
 }
 
@@ -171,15 +242,12 @@ enum LibraryChange {
 }
 
 impl LibraryChange {
-    fn apply(self) -> Result<(Model, Option<PathBuf>), String> {
+    fn apply(self) -> Result<(Model, Option<Target>), String> {
         // Adding a launcher only saves its entry. Launches require a separate
         // activation from Home after the portal and this write have finished.
         let added = match self {
             Self::Refresh => None,
-            Self::Add(path) => {
-                super::add_program(path.clone())?;
-                Some(path)
-            }
+            Self::Add(path) => Some(super::add_program(path)?),
             Self::Remove(path) => {
                 super::remove_program(path)?;
                 None
@@ -196,17 +264,14 @@ impl Model {
         self.cards.len() + 1
     }
 
-    fn refreshed_selection(&self, old: Option<&Model>, index: usize, added: Option<&Path>) -> usize {
-        if let Some(path) = added {
+    fn refreshed_selection(&self, old: Option<&Model>, index: usize, added: Option<&Target>) -> usize {
+        if let Some(target) = added {
             // Choosing an already detected native launcher just selects that
             // existing card. It remains protected from the Remove action.
             return self
                 .cards
                 .iter()
-                .position(|card| {
-                    matches!(&card.target,
-                Target::Program { path: candidate, args } if candidate.as_path() == path && args.is_empty())
-                })
+                .position(|card| &card.target == target)
                 .map_or_else(|| self.add_index(), |i| i + 1);
         }
         let Some(old) = old else { return 0 };
@@ -263,6 +328,8 @@ struct Panel {
     draft: Option<Settings>,
     row: Row,
     phase: Phase,
+    display_prompt: DisplayPrompt,
+    held_accept: HeldAccept,
     commands: Option<Sender<Command>>,
     playing: input::Playing,
     controller: Option<String>,
@@ -285,6 +352,8 @@ impl Panel {
             draft: None,
             row: Row::Display,
             phase: Phase::Loading,
+            display_prompt: DisplayPrompt::default(),
+            held_accept: HeldAccept::default(),
             commands: None,
             playing,
             controller: None,
@@ -311,7 +380,7 @@ impl Panel {
                     Ok((model, added)) => {
                         eprintln!("Linux: library ready");
                         panel.selected =
-                            model.refreshed_selection(panel.model.as_ref(), panel.selected, added.as_deref());
+                            model.refreshed_selection(panel.model.as_ref(), panel.selected, added.as_ref());
                         panel.previous = panel.selected;
                         panel.notice = model.warning.clone();
                         panel.model = Some(model);
@@ -479,7 +548,7 @@ impl Panel {
         cx.spawn(async move |this, cx| {
             while let Some(event) = session.events.next().await {
                 let done = matches!(event, Event::Finished(_));
-                let reveal = done || matches!(event, Event::Confirm);
+                let reveal = done || matches!(event, Event::Confirm(_));
                 let running = matches!(event, Event::Running);
                 let Ok(phase) = this.update(cx, |panel, cx| {
                     panel.handle_event(event, cx);
@@ -530,8 +599,8 @@ impl Panel {
             }
             // A close or Cancel can be queued before the worker finishes probing.
             _ if self.phase == Phase::Restoring => return,
-            Event::Confirm => {
-                let since = Instant::now();
+            Event::Confirm(since) => {
+                self.display_prompt = DisplayPrompt::default();
                 self.phase = Phase::Confirm(since);
                 cx.spawn(async move |this, cx| {
                     for _ in 0..CONFIRM_SECONDS {
@@ -584,24 +653,34 @@ impl Panel {
         if event.keystroke.modifiers.control && event.keystroke.key == "q" {
             return self.request_quit(cx);
         }
-        let key = match event.keystroke.key.as_str() {
-            "left" => Key::Left,
-            "right" => Key::Right,
-            "up" => Key::Up,
-            "down" => Key::Down,
-            "enter" | "space" => Key::Accept,
-            "escape" | "backspace" => Key::Back,
-            "delete" => Key::Remove,
-            "tab" | "pageup" | "pagedown" => Key::Tab,
-            "f5" => Key::Refresh,
-            "f11" => Key::Fullscreen,
-            _ => return,
-        };
+        let name = event.keystroke.key.as_str();
+        let Some(key) = keyboard_key(name) else { return };
         // Holding Enter while the display switches must never confirm it.
-        if event.is_held && !matches!(key, Key::Left | Key::Right | Key::Up | Key::Down) {
+        if !self.held_accept.down(name, key, event.is_held) {
             return;
         }
+        if key == Key::Accept {
+            return self.accept(Some(Instant::now()), window, cx);
+        }
         self.press(key, window, cx);
+    }
+
+    fn key_up(&mut self, event: &KeyUpEvent, _: &mut Window, _: &mut Context<Self>) {
+        self.held_accept.up(&event.keystroke.key);
+    }
+
+    fn accept(&mut self, input: Option<Instant>, window: &mut Window, cx: &mut Context<Self>) {
+        let Phase::Confirm(since) = self.phase else {
+            return self.press(Key::Accept, window, cx);
+        };
+        if !window.is_window_active() || !self.display_prompt.accepts(since, input, Instant::now()) {
+            return;
+        }
+        self.phase = Phase::Starting;
+        if let Some(tx) = &self.commands {
+            let _ = tx.send(Command::Confirm);
+        }
+        cx.notify();
     }
 
     fn press(&mut self, key: Key, window: &mut Window, cx: &mut Context<Self>) {
@@ -613,10 +692,11 @@ impl Panel {
             Phase::Picking(_) | Phase::ConfirmRemoval => {
                 if key == Key::Back {
                     self.phase = Phase::Ready;
-                } else if self.phase == Phase::ConfirmRemoval && key == Key::Accept {
-                    if let Some(path) = self.removable().map(Path::to_owned) {
-                        self.update_library(LibraryChange::Remove(path), cx);
-                    }
+                } else if self.phase == Phase::ConfirmRemoval
+                    && key == Key::Accept
+                    && let Some(path) = self.removable().map(Path::to_owned)
+                {
+                    self.update_library(LibraryChange::Remove(path), cx);
                 }
                 cx.notify();
                 return;
@@ -625,15 +705,8 @@ impl Panel {
                 if matches!(key, Key::Back | Key::ExitSession) {
                     self.stop(cx);
                 }
-                if let (Key::Accept, Phase::Confirm(since)) = (key, self.phase) {
-                    if since.elapsed().as_secs() < CONFIRM_SECONDS {
-                        self.phase = Phase::Starting;
-                        if let Some(tx) = &self.commands {
-                            let _ = tx.send(Command::Confirm);
-                        }
-                        cx.notify();
-                    }
-                }
+                // Only accept() has evidence that the input followed the prompt.
+                // A late callback from an old Home button must do nothing here.
                 return;
             }
             Phase::Ready => {}
@@ -647,10 +720,9 @@ impl Panel {
             Key::Back if self.selected > 0 => self.select(0, cx),
             Key::Back if window.is_fullscreen() => window.toggle_fullscreen(),
             Key::Up | Key::Down if self.draft.is_some() => self.row = self.row.step(key == Key::Down),
-            Key::Left | Key::Right if self.draft.is_some() => {
-                if !matches!(self.row, Row::Save | Row::Scan) {
-                    self.change(self.row, key == Key::Right, cx);
-                }
+            // Save and Scan have nothing to cycle; select() ignores them while editing.
+            Key::Left | Key::Right if self.draft.is_some() && !matches!(self.row, Row::Save | Row::Scan) => {
+                self.change(self.row, key == Key::Right, cx)
             }
             Key::Accept if self.draft.is_some() => self.change(self.row, true, cx),
             Key::Left => self.select(self.selected.saturating_sub(1), cx),
@@ -718,7 +790,8 @@ mod tests {
         for (old, expected) in [(0, 0), (1, 1), (2, 3), (3, 4)] {
             assert_eq!(after.refreshed_selection(Some(&before), old, None), expected);
         }
-        assert_eq!(after.refreshed_selection(Some(&before), 3, Some(path)), 2);
+        assert_eq!(after.refreshed_selection(Some(&before), 3, Some(&after.cards[1].target)), 2);
+        assert_eq!(after.refreshed_selection(Some(&before), 3, Some(&Target::Steam)), 1);
         // Removing the selected app returns to Welcome instead of silently
         // choosing a different launcher now occupying its index.
         assert_eq!(before.refreshed_selection(Some(&after), 2, None), 0);
@@ -786,6 +859,70 @@ mod tests {
         assert_eq!(cycle("", &[], true), "");
         assert_eq!(Row::Display.step(false), Row::Save);
         assert_eq!(Row::Save.step(true), Row::Display);
+    }
+
+    #[test]
+    fn display_confirmation_rejects_queued_and_held_input_until_a_fresh_press() {
+        let since = Instant::now();
+        let painted = since + Duration::from_millis(700);
+        let later = painted + Duration::from_secs(1);
+        let mut prompt = DisplayPrompt::default();
+        assert!(!prompt.accepts(since, Some(later), later));
+        prompt.rendered = Some(painted);
+        // No release on the pad, an A from before painting, or a second rapid tap.
+        assert!(!prompt.accepts(since, None, later));
+        assert!(!prompt.accepts(since, Some(since), later));
+        assert!(!prompt.accepts(since, Some(painted + Duration::from_millis(100)), later));
+        assert!(prompt.accepts(since, Some(later), later));
+        assert!(!prompt.accepts(since, Some(later), since + cm_linux::session::CONFIRM_TIMEOUT));
+        assert!(!prompt.accepts(later, Some(later), later));
+        assert!(!accepts_keyboard(Key::Accept, true));
+        assert!(accepts_keyboard(Key::Accept, false));
+        assert!(accepts_keyboard(Key::Right, true));
+    }
+
+    #[test]
+    fn x11_repeats_cannot_confirm_a_screen_until_enter_is_released() {
+        let since = Instant::now();
+        let painted = since + Duration::from_millis(700);
+        let later = painted + Duration::from_secs(1);
+        let prompt = DisplayPrompt { rendered: Some(painted), mouse_down: None };
+        let confirms = |fresh: bool| prompt.accepts(since, fresh.then_some(later), later);
+        let mut keys = HeldAccept::default();
+        // Enter starts Play and stays down while the screen switches.
+        assert!(keys.down("enter", Key::Accept, false));
+        for _ in 0..3 {
+            assert!(!confirms(keys.down("enter", Key::Accept, false)));
+        }
+        // Neither another key's release nor a real held flag arms it again.
+        keys.up("left");
+        assert!(!confirms(keys.down("enter", Key::Accept, false)));
+        assert!(!confirms(keys.down("enter", Key::Accept, true)));
+        keys.up("enter");
+        assert!(confirms(keys.down("enter", Key::Accept, false)));
+        // With Space taking over the repeat, releasing Enter changes nothing.
+        assert!(!confirms(keys.down("space", Key::Accept, false)));
+        keys.up("enter");
+        assert!(!confirms(keys.down("space", Key::Accept, false)));
+        keys.up("space");
+        assert!(confirms(keys.down("space", Key::Accept, false)));
+        // A release lost to another window is forgotten on any other key.
+        assert!(keys.down("right", Key::Right, false));
+        assert!(keys.down("right", Key::Right, true));
+        assert!(confirms(keys.down("enter", Key::Accept, false)));
+    }
+
+    #[test]
+    fn display_confirmation_needs_a_new_single_click_on_the_prompt() {
+        let since = Instant::now();
+        let later = since + Duration::from_secs(1);
+        let mut prompt = DisplayPrompt { rendered: Some(since), mouse_down: None };
+        prompt.begin_click(true, since);
+        assert!(!prompt.accepts(since, prompt.mouse_down, later));
+        prompt.begin_click(true, later);
+        assert!(prompt.accepts(since, prompt.mouse_down, later));
+        prompt.begin_click(false, later);
+        assert!(!prompt.accepts(since, prompt.mouse_down, later));
     }
 
     #[test]

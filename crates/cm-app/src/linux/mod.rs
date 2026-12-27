@@ -70,6 +70,9 @@ fn cards(programs: Vec<PathBuf>) -> Vec<Card> {
         cards.push(Card { name: name.into(), custom: false, cover: launcher::icon(&target), hero: None, target });
     }
     for path in programs {
+        if launcher::is_steam_path(&path) {
+            continue;
+        }
         let Some(filename) = path.file_name().and_then(|s| s.to_str()) else { continue };
         let name = filename.strip_suffix(".AppImage").filter(|s| !s.is_empty()).unwrap_or(filename).to_string();
         let target = Target::Program { path, args: Vec::new() };
@@ -173,14 +176,18 @@ fn program_error(e: std::io::Error) -> String {
     }
 }
 
-fn add_program(path: PathBuf) -> Result<(), String> {
-    if launcher::detected_programs()
-        .iter()
-        .any(|(_, target)| matches!(target, Target::Program { path: p, args } if p == &path && args.is_empty()))
-    {
-        return Ok(());
+fn add_program(path: PathBuf) -> Result<Target, String> {
+    if launcher::is_steam_path(&path) {
+        return Ok(Target::Steam);
     }
-    Paths::discover().and_then(|p| p.add_program(path)).map_err(program_error)
+    // Return the detected entry itself, so its existing card gets selected.
+    if let Some((_, target)) =
+        launcher::detected_programs().into_iter().find(|(_, target)| launcher::is_alias(&path, target))
+    {
+        return Ok(target);
+    }
+    Paths::discover().and_then(|p| p.add_program(path.clone())).map_err(program_error)?;
+    Ok(Target::Program { path, args: Vec::new() })
 }
 
 fn remove_program(path: PathBuf) -> Result<(), String> {
@@ -197,7 +204,7 @@ fn save(settings: &Settings) -> Result<(), String> {
 }
 
 enum Event {
-    Confirm,
+    Confirm(std::time::Instant),
     Running,
     Restoring,
     Finished(Result<(), String>),
@@ -217,7 +224,7 @@ fn start(settings: Settings, target: Target) -> Result<Session, String> {
         .spawn(move || {
             let result = session::run(&paths, &settings, &target, rx, |phase| {
                 let _ = tx.unbounded_send(match phase {
-                    Phase::Confirm => Event::Confirm,
+                    Phase::Confirm(since) => Event::Confirm(since),
                     Phase::Running => Event::Running,
                     Phase::Restoring => Event::Restoring,
                 });

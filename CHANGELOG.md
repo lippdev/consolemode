@@ -4,6 +4,8 @@ Notas em português do Brasil; a versão em inglês (Estados Unidos) fica em `CH
 
 ## [Unreleased]
 
+- Prévia experimental para Linux (CachyOS, KDE Plasma 6 em Wayland e X11): escolha a tela, o modo de vídeo e o áudio da sessão, abra a Steam, o Heroic, o Lutris ou um app próprio e restaure o desktop ao encerrar. O pacote sai dos artefatos de validação e não entra no canal de atualização do Windows.
+
 - A próxima prévia da 2.0 poderá oferecer a versão estável. O app verifica se o instalador e o SHA-256 pertencem à mesma versão e adia a instalação se uma sessão começar durante o download.
 - Perfis inacessíveis ficam protegidos contra gravação. Editar uma opção do jogo preserva os outros valores importados. Corrigimos a redução de logs com acentos e a ocultação de URLs nos diagnósticos.
 - A preferência de fundo do Início passou a funcionar. A confirmação da imagem pode ser pedida em toda sessão e só vale para o modo solicitado quando ele estiver ativo e a resposta chegar a tempo. Removemos controles de vibração e escala sem efeito e esclarecemos que a saída de áudio anterior é restaurada.

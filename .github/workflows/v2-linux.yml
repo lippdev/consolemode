@@ -4,6 +4,8 @@ on:
   push:
     branches: [feat/v2-linux-cachyos, v2-config]
     paths-ignore: ['docs/**', 'README*.md', 'CHANGELOG*.md']
+  pull_request:
+    paths-ignore: ['docs/**', 'README*.md', 'CHANGELOG*.md']
   workflow_dispatch:
 
 permissions:
@@ -59,6 +61,11 @@ jobs:
       - name: Test Rust workspace and virtual controller
         if: ${{ !cancelled() }}
         run: cargo test --release --locked --workspace --no-fail-fast
+      # Needs the GUI system libraries, so it can't run in the services job.
+      # --release reuses the SDL3 and GPUI build scripts compiled above.
+      - name: Lint the Linux application
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
+        run: cargo clippy --release --locked -p cm-app --bin ConsoleMode2 --tests --no-deps -- -D warnings
       - uses: actions/cache/save@v5
         if: ${{ !cancelled() && steps.rust-cache.outputs.cache-hit != 'true' && steps.compile.outcome != 'skipped' }}
         with:
@@ -99,8 +106,19 @@ jobs:
       - name: Lint the Linux engine
         run: cargo clippy --locked -p cm-linux --all-targets --no-deps -- -D warnings
       - name: Check formatting of Linux modules
+        if: ${{ !cancelled() }}
+        id: formatting
+        # An explicit bash shell enables pipefail, so tee can't hide a diff.
+        shell: bash
         run: |
-          rustfmt --check --edition 2024 --config max_width=120,use_small_heuristics=Max crates/cm-linux/src/lib.rs crates/cm-app/src/linux/mod.rs
+          rustfmt --edition 2024 --config max_width=120,use_small_heuristics=Max crates/cm-linux/src/lib.rs crates/cm-app/src/linux/mod.rs
+          git diff --exit-code -- crates/cm-linux/src crates/cm-app/src/linux | tee linux-format.patch
+      - uses: actions/upload-artifact@v7
+        if: failure() && steps.formatting.outcome == 'failure'
+        with:
+          name: Linux-format
+          path: linux-format.patch
+          retention-days: 1
 
   fonts:
     name: Verify Linux font faces

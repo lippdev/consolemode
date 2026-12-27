@@ -100,9 +100,16 @@ def diagnostic():
     print("KWin virtual outputs and KScreen round trip passed (diagnostic only)")
 
 
-def session(crash, mode=None):
-    path = home / ("crash.log" if crash else "session.log")
-    args = [app, "--display", target, "--exclusive"]
+def session(label, before, during, mode=None, *, keep=False, crash=None, audio=None):
+    # crash names the last CM_EVENT seen before SIGKILL: "confirm" or "running".
+    path = home / f"{label}.log"
+    journal = home / "state/consolemode/session.json"
+    args = [app, "--display", target]
+    if not keep:
+        args.append("--exclusive")
+    if audio:
+        previous, selected = audio
+        args += ["--audio", selected]
     if mode:
         args += ["--mode", mode]
     with path.open("w") as log:
@@ -113,30 +120,62 @@ def session(crash, mode=None):
         wait_for(marker, lambda: marker in path.read_text(errors="replace"), client, 20)
         print(marker)
 
+    def kill():
+        # Kill only this client. No restart or explicit recovery command may
+        # help the independent watchdog.
+        client.kill()
+        if client.wait(timeout=5) != -signal.SIGKILL:
+            raise RuntimeError("Client escaped SIGKILL")
+        check_layout(before, timeout=30)
+
     try:
         event("confirm")
-        check_layout(exclusive)
-        if crash:
-            # Kill only this client, before sleep is started. No restart or
-            # explicit recovery command may help the independent watchdog.
-            client.kill()
-            if client.wait(timeout=5) != -signal.SIGKILL:
-                raise RuntimeError("Client escaped SIGKILL")
-            check_layout(desktop, timeout=30)
-            print("Automatic recovery after SIGKILL passed")
+        check_layout(during)
+        if audio:
+            assert json.loads(journal.read_text())["sink"] == previous, "missing original audio route"
+        if crash == "confirm":
+            kill()
         else:
             run(app, "--confirm")
             event("running")
-            check_layout(exclusive)
+            check_layout(during)
+            if audio:
+                assert run("pactl", "get-default-sink").stdout.strip() == selected
+        if crash == "running":
+            # Both the display layout and the audio route have changed by now.
+            assert journal.exists(), "nothing left for the watchdog to restore"
+            kill()
+        elif not crash:
             run(app, "--stop")
             if client.wait(timeout=20) != 0:
                 raise RuntimeError(f"Session exited {client.returncode}")
-            check_layout(desktop)
-            print("Exclusive session and stop passed")
+            check_layout(before)
+        wait_for("guard completion", lambda: not journal.exists(), kwin, 30)
+        if audio:
+            assert run("pactl", "get-default-sink").stdout.strip() == previous
+        print(label, "passed")
     finally:
         if client.poll() is None:
             client.kill()
             client.wait(timeout=5)
+
+
+def discard_stale_recovery():
+    # A monitor which will never return leaves a journal only --discard can end.
+    journal = home / "state/consolemode/session.json"
+    head = dict(name="GONE-1", active=True, priority=1, x=0, y=0, rotation="Normal", scale=1.0,
+                mode=dict(id="1", width=1280, height=720, millihz=60000))
+    journal.write_text(json.dumps(
+        dict(version=1, display=dict(backend="KScreen", heads=[head], framebuffer=None), sink=None)))
+    result = sp.run([app, "--recover"], capture_output=True, text=True, timeout=30)
+    assert result.returncode == 1 and "GONE-1" in result.stderr, result.stderr
+    assert journal.exists(), "failed recovery dropped its journal"
+    check_layout(desktop)
+    run(app, "--recover", "--discard")
+    assert not journal.exists(), "discarded journal still present"
+    run(app, "--recover")
+    check_layout(desktop)
+    print("Discarding a stale recovery journal passed")
 
 
 def check_app():
@@ -163,8 +202,33 @@ def check_app():
         if marker not in ui.stderr:
             raise RuntimeError(f"Missing {marker}\n{ui.stderr}")
         print(marker)
-    session(crash=False, mode=keys[target])
-    session(crash=True)
+    original = run("pactl", "get-default-sink").stdout.strip()
+    routes = ("cm_kwin_desk", "cm_kwin_tv")
+    modules = []
+    try:
+        for name in routes:
+            modules.append(run("pactl", "load-module", "module-null-sink", f"sink_name={name}").stdout.strip())
+        wait_for("PipeWire TV output", lambda: routes[1] in run("pactl", "list", "short", "sinks").stdout, kwin, 10)
+        run("pactl", "set-default-sink", routes[0])
+        wait_for("desktop sound", lambda: run("pactl", "get-default-sink").stdout.strip() == routes[0], kwin, 10)
+        session("exclusive-and-pipewire", desktop, exclusive, mode=keys[target], audio=routes)
+        session("automatic-recovery-after-SIGKILL", desktop, exclusive, crash="confirm", audio=routes)
+        session("recovery-after-SIGKILL-while-running", desktop, exclusive, mode=keys[target],
+                crash="running", audio=routes)
+        discard_stale_recovery()
+        extended = {name: dict(out, priority=1 if name == target else 2) for name, out in desktop.items()}
+        session("primary-while-keeping-both-displays", desktop, extended, keep=True)
+
+        # The TV is connected but disabled when Console Mode starts.
+        run("kscreen-doctor", f"output.{target}.disable", f"output.{primary}.priority.1")
+        single = {primary: desktop[primary]}
+        check_layout(single)
+        session("inactive-TV-with-audio", single, exclusive, mode=keys[target], audio=routes)
+    finally:
+        for module in reversed(modules):
+            run("pactl", "unload-module", module)
+        if original and original != "@DEFAULT_SINK@" and original in run("pactl", "list", "short", "sinks").stdout:
+            run("pactl", "set-default-sink", original)
 
 
 with tempfile.TemporaryDirectory(prefix="cm-wayland-", dir="/tmp") as root:

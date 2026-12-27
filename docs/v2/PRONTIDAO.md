@@ -4,9 +4,24 @@ Avaliação de 27/12/2026 · Base publicada [2.0.0-beta.4](https://github.com/li
 
 ## Decisão recomendada
 
-**Preparar uma Beta 5 de estabilização. Adiar a versão estável até validar a atualização e a recuperação do desktop.** Há um caminho funcional para jogar no Windows, com confirmação externa em uma configuração complexa. Uma atualização direta da Beta 4 para a estável não apareceria no app já distribuído. As alterações locais abaixo ainda dependem de build e execução em ambiente de validação.
+**Preparar uma Beta 5 de estabilização. Adiar a versão estável até validar a atualização e a recuperação do desktop.** Há um caminho funcional para jogar no Windows, com confirmação externa em uma configuração complexa. Uma atualização direta da Beta 4 para a estável não apareceria no app já distribuído. As alterações abaixo já passaram pelo CI do GitHub (ver **Situação atual**). A versão ainda não mudou e falta testar em hardware.
 
-O alvo é Windows x64. A experiência de tela inteira do Windows (FSE) segue desligada por padrão. O [pedido de Linux e macOS](https://github.com/lippdev/consolemode/issues/74) e o [uso de várias telas de jogo simultâneas](https://github.com/lippdev/consolemode/issues/112) permanecem no planejamento. A lógica em Rust ajuda a separar regras do sistema, mas a janela, o controle de telas, o áudio e a integração com o Windows ainda dependem da plataforma.
+O alvo é Windows x64. A experiência de tela inteira do Windows (FSE) segue desligada por padrão. Do [pedido de Linux e macOS](https://github.com/lippdev/consolemode/issues/74), o Linux tem uma [prévia experimental para CachyOS](LINUX.pt-BR.md) e o macOS segue no planejamento, assim como o [uso de várias telas de jogo simultâneas](https://github.com/lippdev/consolemode/issues/112). A lógica em Rust ajuda a separar regras do sistema, mas a janela, o controle de telas, o áudio e a integração com o Windows ainda dependem da plataforma.
+
+## Situação atual
+
+Execuções de 27/12/2026 na branch `feat/v2-linux-cachyos`, no commit [74f57f1](https://github.com/lippdev/consolemode/commit/74f57f1a04ee6a2af4d4f71ff8253e3c54e5f8be). Alterações posteriores a esse commit precisam de uma nova execução.
+
+| Frente | Validado no GitHub Actions | O que não cobre |
+| --- | --- | --- |
+| [Windows (correções para a Beta 5)](https://github.com/lippdev/consolemode/actions/runs/52063202996) | 679 testes .NET, testes do workspace Rust, atualização a partir da Alpha 2 e da 1.7.1 e o ensaio Beta 4 → Beta 5 → 2.0.0. As versões do ensaio são temporárias e nada foi publicado. | Hardware, o instalador que será distribuído e o build do app WinUI 1.x. |
+| [Linux experimental (CachyOS)](https://github.com/lippdev/consolemode/actions/runs/52063202944) | Build, testes com controle SDL3 virtual, sessões no X11 com PulseAudio, pacote instalado e removido no CachyOS com KWin virtual e PipeWire. | GPU, telas, TV, áudio, controles e iniciadores reais. |
+
+Pendências P0/P1 antes da entrega:
+
+- [ ] Subir a versão do workspace e o lockfile para `2.0.0-beta.5`.
+- [ ] Abrir o pull request e passar no build do app WinUI 1.x (**CI**) e no **CodeQL**.
+- [ ] Testar em hardware físico, no Windows e no CachyOS, pelo [roteiro manual](../TESTING.md).
 
 ## Evidências da Beta 4
 
@@ -19,7 +34,7 @@ O alvo é Windows x64. A experiência de tela inteira do Windows (FSE) segue des
 
 As quatro issues acima estavam abertas no levantamento. A #242 tem confirmação positiva das três correções da Beta 4 e uma sugestão de bandeja. A #240 ainda pede evidência. As outras duas são solicitações de expansão de escopo.
 
-## O que mudou localmente após a Beta 4
+## O que mudou após a Beta 4
 
 | Área | Risco observado e ajuste | Validar |
 | --- | --- | --- |
@@ -34,7 +49,7 @@ As quatro issues acima estavam abertas no levantamento. A #242 tem confirmação
 
 ## Caminho até a estável
 
-1. **Construir a próxima prévia em Windows dedicado.** Atualizar a versão do workspace e o lockfile apenas ao preparar a entrega. Rodar as suítes Rust e .NET e a verificação de instalação em runner descartável. Verificar assinatura, checksum final e se o executável instalado corresponde ao aprovado.
+1. **Construir a próxima prévia em Windows dedicado.** Atualizar a versão do workspace e o lockfile apenas ao preparar a entrega. Repetir no commit da entrega as suítes Rust e .NET e a verificação de instalação em runner descartável. Verificar assinatura, checksum final e se o executável instalado corresponde ao aprovado.
 2. **Ensaiar a atualização.** Cobrir 1.7.1 com e sem pré-lançamentos, Beta 4 → Beta 5 → estável, atualização seguinte da estável e retorno à 1.7.1. A 1.7.1 portátil e a instalação paralela exigem instruções próprias. Seguir [Entrega](RELEASE.md). Manter a última prévia pública após a estável para alcançar betas antigas.
 3. **Reproduzir os cenários que afetam o desktop.** Validar a #240, repetir a #242 inclusive com falhas induzidas, e confirmar retorno de telas, áudio, HDR, VRR, ícones e RTSS. Se o dispositivo necessário continuar ausente, verificar que o backup está íntegro e que o aviso permite identificar a próxima ação.
 4. **Percorrer a jornada completa.** Com perfil novo e importado, usar Steam, Playnite e app próprio. Cobrir jogos na tela inicial, menu de sessão, troca e fechamento de janelas, bandeja, controle físico e mouse. Conferir instalação e retorno ao desktop em Windows 10 e 11. Registrar resultados no [roteiro manual](../TESTING.md).
@@ -42,4 +57,4 @@ As quatro issues acima estavam abertas no levantamento. A #242 tem confirmação
 
 **Critério para liberar** — aprovar o mesmo instalador que será distribuído, sem perda de perfil, segunda instalação principal inesperada, sessão interrompida pelo atualizador, bloqueio sem recuperação ou alteração persistente indevida no desktop. Se um desses pontos falhar, manter o canal de prévia. Um prazo fixo ou um número de downloads não substitui essas verificações.
 
-Esta avaliação usa inspeção de código, metadados do repositório e resultados anteriores. As mudanças locais e os novos casos de regressão ainda não foram executados. Não houve publicação, alteração de versão ou mudança nos workflows.
+Esta avaliação usa inspeção de código, metadados do repositório e as execuções de CI citadas. Os casos manuais de regressão ainda não foram executados em hardware. Não houve publicação nem alteração de versão.

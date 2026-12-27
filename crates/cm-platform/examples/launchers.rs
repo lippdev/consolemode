@@ -13,6 +13,6 @@ fn main() {
 
 #[cfg(target_os = "linux")]
 fn main() {
-    println!("Steam: {}", cm_linux::launcher::steam_available());
+    println!("Steam library: {:?}", cm_linux::launcher::steam_dir());
     for (name, _) in cm_linux::launcher::detected_programs() { println!("{name}"); }
 }

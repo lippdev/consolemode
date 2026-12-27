@@ -9,6 +9,7 @@ pub(super) fn parse(text: &str) -> Result<Layout, String> {
     let (width, height) = screen.and_then(|size| size.split_once(" x ")).ok_or("Missing RandR screen size")?;
     let framebuffer = Some((number(width)?, number(height)?));
     let mut heads = Vec::new();
+    let mut stale = Vec::new();
     while let Some(header) = lines.next() {
         if header.trim().is_empty() {
             continue;
@@ -21,7 +22,14 @@ pub(super) fn parse(text: &str) -> Result<Layout, String> {
         let name = tokens.next().ok_or("Missing RandR connector")?;
         match tokens.next() {
             Some("connected") => {}
-            Some("disconnected") if !header.contains('+') && !header.contains(" primary") => continue,
+            // An unplugged TV keeps its geometry (or the primary flag) until told
+            // otherwise. Only restoration may continue from such a state.
+            Some("disconnected") => {
+                if header.contains('+') || header.contains(" primary") {
+                    stale.push(name.to_owned());
+                }
+                continue;
+            }
             _ => return Err("Unsupported RandR connection".into()),
         }
         let primary = tokens.clone().next() == Some("primary");
@@ -98,12 +106,13 @@ pub(super) fn parse(text: &str) -> Result<Layout, String> {
             modes,
             can_toggle: true,
         };
-        if extent.is_some_and(|size| size != head.size()) {
+        // An active output with an unknown mode is left for validation to judge.
+        if head.mode.is_some() && extent.is_some_and(|size| size != head.size()) {
             return Err("RandR geometry does not match the active mode".into());
         }
         heads.push(head);
     }
-    Ok(Layout { backend: Backend::Xrandr, heads, framebuffer })
+    Ok(Layout { backend: Backend::Xrandr, heads, framebuffer, stale })
 }
 
 fn number<T: std::str::FromStr>(s: &str) -> Result<T, String> {
@@ -160,6 +169,9 @@ pub(super) fn args(live: &Layout, desired: &Layout) -> Result<Vec<String>, Strin
         if desired.head(&h.name).is_some_and(|d| !d.active) {
             args.extend(["--output".to_owned(), h.name.clone(), "--off".into()]);
         }
+    }
+    for name in &live.stale {
+        args.extend(["--output".to_owned(), name.clone(), "--off".into()]);
     }
     if desired.active().all(|h| h.priority == 0) {
         args.push("--noprimary".into());

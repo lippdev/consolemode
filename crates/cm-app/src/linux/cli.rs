@@ -6,7 +6,7 @@ use std::{env, process::ExitCode};
 use super::{Command, Paths, Phase, Problem, Settings, Target, inventory, message, mpsc, session, t, ui};
 
 const USAGE: &str = "consolemode [--fullscreen] [--quit-after SECONDS]
-consolemode --list | --confirm | --stop | --recover | --version
+consolemode --list | --confirm | --stop | --recover [--discard] | --version
 consolemode (--add | --remove) /PATH
 consolemode [--display ID [--exclusive [--mode WIDTHxHEIGHT@HZ]]] [--audio ID] (--start | --game APPID | --run /PATH [ARGS…])";
 
@@ -20,6 +20,8 @@ enum Action {
     Remove(std::path::PathBuf),
     Control(Command),
     Recover,
+    // Give up on a restoration which can no longer succeed.
+    Discard,
     Guard,
     Launch(Target, Option<Settings>),
 }
@@ -33,6 +35,11 @@ fn parse(argv: Vec<String>) -> Option<Action> {
             "--remove" => return Some(Action::Remove(file.into())),
             _ => {}
         }
+    }
+    if let [first, second] = argv.as_slice()
+        && matches!((first.as_str(), second.as_str()), ("--recover", "--discard") | ("--discard", "--recover"))
+    {
+        return Some(Action::Discard);
     }
     if let [only] = argv.as_slice() {
         match only.as_str() {
@@ -129,12 +136,15 @@ fn execute(action: Action) -> Result<(), String> {
         Action::Help => println!("{USAGE}"),
         Action::Version => println!("Console Mode {}", env!("CARGO_PKG_VERSION")),
         Action::List => list(),
-        Action::Add(path) => super::add_program(path)?,
+        Action::Add(path) => {
+            super::add_program(path)?;
+        }
         Action::Remove(path) => super::remove_program(path)?,
         Action::Control(cmd) => {
             session::send(&paths()?, cmd).map_err(|_| t("Nenhuma sessão ativa foi encontrada.").to_string())?
         }
         Action::Recover => session::recover(&paths()?).map_err(message)?,
+        Action::Discard => session::discard_recovery(&paths()?).map_err(message)?,
         Action::Launch(target, explicit) => {
             let paths = paths()?;
             let settings = match explicit {
@@ -149,7 +159,7 @@ fn execute(action: Action) -> Result<(), String> {
                 eprintln!(
                     "CM_EVENT {}",
                     match phase {
-                        Phase::Confirm => "confirm",
+                        Phase::Confirm(_) => "confirm",
                         Phase::Running => "running",
                         Phase::Restoring => "restoring",
                     }
@@ -207,6 +217,22 @@ mod tests {
         }
         assert_eq!(action(&["--game", "42"]), Some(Action::Launch(Target::Game(42), None)));
         assert_eq!(action(&["--confirm"]), Some(Action::Control(Command::Confirm)));
+    }
+
+    #[test]
+    fn discarding_a_recovery_must_be_asked_for_together_with_recover() {
+        assert_eq!(action(&["--recover"]), Some(Action::Recover));
+        assert_eq!(action(&["--recover", "--discard"]), Some(Action::Discard));
+        assert_eq!(action(&["--discard", "--recover"]), Some(Action::Discard));
+        for args in [
+            &["--discard"][..],
+            &["--discard", "--discard"],
+            &["--discard", "--start"],
+            &["--recover", "--start"],
+            &["--recover", "--discard", "--stop"],
+        ] {
+            assert_eq!(action(args), None, "{args:?}");
+        }
     }
 
     #[test]

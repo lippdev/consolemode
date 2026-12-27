@@ -75,14 +75,21 @@ def fixture(name):
 import json, os, sys, time
 from pathlib import Path
 if sys.argv[1:] == ['list', '--app', '--columns=application']:
+    if 'CM_WAIT_FOR_DISCOVERY' in os.environ:
+        signal = Path(os.environ['CM_WAIT_FOR_DISCOVERY'])
+        signal.touch()
+        for _ in range(100):
+            if signal.with_suffix('.release').exists():
+                break
+            time.sleep(0.05)
     print('com.valvesoftware.Steam')
     print('com.heroicgameslauncher.hgl')
     print('net.lutris.Lutris')
 else:
     with open(os.environ['CM_TRACE'], 'a') as stream:
         print(json.dumps([os.path.basename(sys.argv[0]), *sys.argv[1:]]), file=stream)
-    if 'CM_HOLD_STEAM' in os.environ:
-        marker = Path(os.environ['CM_HOLD_STEAM'])
+    if 'CM_HOLD_CLIENT' in os.environ:
+        marker = Path(os.environ['CM_HOLD_CLIENT'])
         marker.write_text(f'{os.getpid()} {os.getpgrp()}')
         for _ in range(200):
             if marker.with_suffix('.release').exists():
@@ -144,6 +151,60 @@ else:
         env["PATH"] = str(tools)
 
 
+def cancel_flatpak_discovery():
+    # Hold the real launcher's Flatpak probe until cancellation has been delivered.
+    marker = home / "query"
+    trace.unlink(missing_ok=True)
+    with subprocess.Popen([binary, "--start"], env=dict(env, CM_WAIT_FOR_DISCOVERY=str(marker)),
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as proc:
+        try:
+            wait_for(marker.exists, "Flatpak discovery", 5)
+            run(binary, "--stop")
+            marker.with_suffix(".release").touch()
+            result, _ = proc.communicate(timeout=10)
+            assert proc.returncode == 0 and "CM_EVENT running" not in result, result
+            assert not trace.exists(), "canceled session still dispatched Steam"
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+    print("Cancellation while discovering Flatpak prevented the Steam URI")
+
+
+@contextlib.contextmanager
+def held_client(name):
+    # The fixture stays alive until released, which happens after the session has
+    # exited. A SIGTERM from Console Mode would prevent its final acknowledgement.
+    marker = home / f"{name}-client"
+    env["CM_HOLD_CLIENT"] = str(marker)
+    try:
+        yield marker
+    finally:
+        del env["CM_HOLD_CLIENT"]
+        marker.with_suffix(".release").touch()
+    wait_for(lambda: marker.with_suffix(".done").exists(), f"session blocked on or killed {name}", 3)
+
+
+def check_shared_clients():
+    heroic = [str(tools / "heroic")]
+    lutris = [str(tools / "flatpak"), "run", "net.lutris.Lutris"]
+    for command in (heroic, lutris):
+        name = Path(command[0]).name
+        # An immediate exit 0 is what a handoff to a running instance looks like.
+        with session("--audio", tv, "--run", *command) as proc:
+            expect_args(name, *command[1:])
+            time.sleep(1)
+            assert proc.poll() is None, f"{name} handoff ended the session"
+            default_is(tv)
+            run(binary, "--stop")
+        default_is(desktop)
+        with held_client(name) as marker:
+            with session("--run", *command):
+                expect_args(name, *command[1:])
+                wait_for(lambda: marker.exists() and marker.stat().st_size, f"{name} client")
+                run(binary, "--stop")
+    print("Heroic and Lutris handoffs kept the session, and stopping left the client running")
+
+
 def check_steam(flavor, root, prefix):
     library = home / f"{flavor} library with spaces"
     (library / "steamapps").mkdir(parents=True)
@@ -168,19 +229,13 @@ def check_steam(flavor, root, prefix):
     if flavor == "Native":
         # Simulate a long-lived client. It must still be able to acknowledge
         # our release after the Console Mode session has completely exited.
-        marker = home / "steam-client"
-        env["CM_HOLD_STEAM"] = str(marker)
-        try:
+        with held_client("steam") as marker:
             with session("--start") as proc:
                 expect_args(*prefix, "steam://open/bigpicture")
                 wait_for(lambda: marker.exists() and marker.stat().st_size, "Steam client")
                 pid, group = map(int, marker.read_text().split())
                 assert pid == group and group != proc.pid, "Steam shared the terminal process group"
                 run(binary, "--stop")
-        finally:
-            del env["CM_HOLD_STEAM"]
-            marker.with_suffix(".release").touch()
-        wait_for(lambda: marker.with_suffix(".done").exists(), "session blocked on or killed Steam", 3)
     else:
         with session("--start"):
             expect_args(*prefix, "steam://open/bigpicture")
@@ -195,7 +250,14 @@ def check_steam(flavor, root, prefix):
             assert proc.poll() is None, "another game's log ended our session"
             stream.write("[now] Remove 42 from running list\n")
         # No --stop here. The game log alone must trigger restoration.
-    print(f"{flavor} discovery, URI handoff and automatic game end passed")
+    if flavor == "Native":
+        log.unlink()  # no gameprocess log until first startup
+    with session("--game", "42"):
+        expect_args(*prefix, "steam://rungameid/42")
+        if flavor == "Flatpak":
+            log.rename(log.with_suffix(".old"))
+        log.write_text("[new] AppID 42 adding PID 88\n[new] Remove 42 from running list\n")
+    print(f"{flavor} discovery, URI handoff and automatic game end with a new or rotated log passed")
 
 
 with tempfile.TemporaryDirectory(prefix="cm-launchers-") as directory:
@@ -229,6 +291,20 @@ with tempfile.TemporaryDirectory(prefix="cm-launchers-") as directory:
     before = custom.read_bytes()
     run(binary, "--add", custom)
     run(binary, "--add", custom)
+    alias = tools / "Steam client"
+    alias.symlink_to(tools / "steam")
+    heroic_alias = tools / "Heroic client"
+    heroic_alias.symlink_to(tools / "heroic")
+    # Flatpak's export wrappers name Steam and the detected (Flatpak) Lutris again.
+    exports = home / "flatpak/exports/bin"
+    exports.mkdir(parents=True)
+    wrappers = [exports / app for app in ("com.valvesoftware.Steam", "net.lutris.Lutris")]
+    for wrapper in wrappers:
+        wrapper.write_text("#!/bin/sh\nexit 1\n")
+        wrapper.chmod(0o755)
+    for launcher in (tools / "steam", alias, tools / "heroic", heroic_alias, *wrappers):
+        run(binary, "--add", launcher)
+    assert json.loads((home / "config/consolemode/applications.json").read_text()) == {"paths": [str(custom)]}
     listing = json.loads(run(binary, "--list"))
     assert [c["name"] for c in listing["cards"] if c["custom"]] == ["custom app"]
     for locale, expected in [("pt_BR", "pt-BR"), ("en_GB", "en-US"), ("es_MX", "es-ES"),
@@ -264,6 +340,20 @@ with tempfile.TemporaryDirectory(prefix="cm-launchers-") as directory:
         assert not journal.exists(), "recovery still pending after manual stop"
         print("Audio selection and manual restoration passed")
 
+        with session("--audio", desktop, "--run", "/usr/bin/sleep", "60"):
+            assert not journal.exists(), "unchanged audio should not be journaled"
+            other = subprocess.run([binary, "--run", "/usr/bin/touch", str(trace)],
+                                   env=dict(env, XDG_STATE_HOME=str(home / "another-profile")),
+                                   capture_output=True, text=True, timeout=5)
+            assert other.returncode == 1 and not trace.exists(), "a second profile took over the socket"
+            run("pactl", "set-default-sink", tv)
+            default_is(tv)
+            run(binary, "--stop")
+        default_is(tv)
+        run("pactl", "set-default-sink", desktop)
+        default_is(desktop)
+        print("No-op audio preserved external changes and kept the original session in control")
+
         failed = subprocess.run([binary, "--audio", tv, "--run", "/usr/bin/false"],
                                 env=env, capture_output=True, text=True, timeout=20)
         assert failed.returncode > 0 and "CM_EVENT restoring" in failed.stderr, failed
@@ -271,12 +361,14 @@ with tempfile.TemporaryDirectory(prefix="cm-launchers-") as directory:
         assert not journal.exists(), "recovery still pending after launch failure"
         print("Audio restoration on failed launch passed")
 
+        check_shared_clients()
         check_wireplumber()
         check_steam("Native", home / ".local/share/Steam", ["steam"])
         (tools / "steam").unlink()
         trace.unlink()
         check_steam("Flatpak", home / ".var/app/com.valvesoftware.Steam/.local/share/Steam",
                     ["flatpak", "run", "com.valvesoftware.Steam"])
+        cancel_flatpak_discovery()
 
         with session("--audio", tv, "--start") as proc:
             expect_args("flatpak", "run", "com.valvesoftware.Steam", "steam://open/bigpicture")

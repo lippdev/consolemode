@@ -1,11 +1,13 @@
 //! The Linux window reuses the console's typography, gradients, controller
 //! hints and motion. Its settings list is deliberately limited to Linux actions.
 
+use std::time::Instant;
+
 use cm_linux::launcher::Target;
 use cm_ui::{Glyph, Ui, color, glyph, motion};
 use gpui::{
-    AnimationExt, Context, Div, FontWeight, Hsla, ImageSource, ObjectFit, ScrollDelta, ScrollEvent, Window, div, img,
-    linear_color_stop, linear_gradient, prelude::*, relative, rgb, size,
+    AnimationExt, Context, Div, FontWeight, Hsla, ImageSource, MouseButton, ObjectFit, ScrollDelta, ScrollEvent,
+    Window, div, img, linear_color_stop, linear_gradient, prelude::*, relative, rgb, size,
 };
 
 use super::{CONFIRM_SECONDS, Choice, Key, Model, Panel, Phase, ROWS, Row, Settings};
@@ -92,6 +94,7 @@ impl Render for Panel {
             .id("console")
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::keyboard))
+            .on_key_up(cx.listener(Self::key_up))
             .size_full()
             .relative()
             .overflow_hidden()
@@ -143,6 +146,9 @@ impl Render for Panel {
             }
         } else {
             content = content.child(self.progress(&ui, cx));
+            if matches!(self.phase, Phase::Confirm(_)) {
+                self.display_prompt.rendered.get_or_insert_with(Instant::now);
+            }
         }
         root.child(content)
     }
@@ -150,7 +156,7 @@ impl Render for Panel {
 
 impl Panel {
     fn exit_hint(&self) -> String {
-        let chord = cm_core::shortcuts::format(cm_core::shortcuts::BACK | cm_core::shortcuts::START, self.playstation);
+        let chord = if self.playstation { "Create + Options" } else { "View + Menu" };
         tf("Segure {0} por 1 s para encerrar a sessão.", &[&chord])
     }
 
@@ -244,7 +250,11 @@ impl Panel {
         }
         let linux = format!("Linux  ·  {}", t("experimental"));
         status = status
-            .child(div().max_w(ui.u(320.)).truncate().child(model.backend.clone()))
+            .child(div().max_w(ui.u(320.)).truncate().child(match model.backend.as_str() {
+                "kscreen-doctor" => "KDE Plasma · Wayland",
+                "xrandr" => "X11",
+                _ => "",
+            }))
             .child(
                 div()
                     .rounded_full()
@@ -698,13 +708,23 @@ impl Panel {
             _ => None,
         };
         if let Some((label, icon)) = confirm {
-            buttons = buttons.child(button(ui, "confirm", label, icon, true).on_click(cx.listener(
-                move |this, _, window, cx| {
-                    if this.phase == phase {
-                        this.press(Key::Accept, window, cx);
-                    }
-                },
-            )));
+            buttons = buttons.child(
+                button(ui, "confirm", label, icon, true)
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, event: &gpui::MouseDownEvent, _, _| {
+                            if this.phase == phase && matches!(phase, Phase::Confirm(_)) {
+                                this.display_prompt.begin_click(event.click_count == 1, Instant::now());
+                            }
+                        }),
+                    )
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        if this.phase == phase {
+                            let down = this.display_prompt.mouse_down.take();
+                            this.accept(down, window, cx);
+                        }
+                    })),
+            );
         }
         if matches!(
             phase,

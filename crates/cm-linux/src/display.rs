@@ -31,6 +31,9 @@ pub struct Layout {
     heads: Vec<Head>,
     // X11 may have a larger virtual screen than the occupied rectangles.
     framebuffer: Option<(u32, u32)>,
+    // Unplugged X11 outputs still holding a CRTC or the primary flag. Live only.
+    #[serde(skip)]
+    stale: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -186,12 +189,28 @@ impl Backend {
         )
     }
 
+    fn parse(self, run: &mut Run<'_>) -> Result<Layout, String> {
+        match self {
+            Self::KScreen => kscreen::parse(&run("kscreen-doctor", &["-j".into()])?),
+            Self::Xrandr => xrandr::parse(&run("xrandr", &["--query".into(), "--verbose".into()])?),
+        }
+    }
+
+    /// A desktop which is safe to save and to switch away from.
     fn read(self, run: &mut Run<'_>) -> Result<Layout, String> {
-        let layout = match self {
-            Self::KScreen => kscreen::parse(&run("kscreen-doctor", &["-j".into()])?)?,
-            Self::Xrandr => xrandr::parse(&run("xrandr", &["--query".into(), "--verbose".into()])?)?,
-        };
+        let layout = self.parse(run)?;
+        if !layout.stale.is_empty() {
+            return Err("Unsupported RandR connection".into());
+        }
         layout.validate()?;
+        Ok(layout)
+    }
+
+    /// Restoration starts from whatever is there now, even an unplugged TV with
+    /// every monitor still switched off.
+    fn read_live(self, run: &mut Run<'_>) -> Result<Layout, String> {
+        let layout = self.parse(run)?;
+        layout.validate_outputs()?;
         Ok(layout)
     }
 }
@@ -287,7 +306,7 @@ impl Layout {
             return Err("Display layout changed before launch".into());
         }
         live.check_selection(target, mode)?;
-        live.transition_after(&desired, before_change, run)
+        live.transition_after(&desired, false, before_change, run)
     }
 
     /// Rebuild the intended layout from the original snapshot. A game may not
@@ -321,12 +340,83 @@ impl Layout {
     /// Re-read the current compositor before using a possibly old journal. A failure
     /// leaves the original snapshot available to retry after reconnecting the displays.
     pub fn restore(&self) -> Result<(), String> {
-        self.validate()?;
         if Backend::current()? != self.backend {
             return Err("Display backend changed".into());
         }
-        let mut run = super::command::run;
-        self.backend.read(&mut run)?.transition(self, &mut run)
+        self.restore_with(&mut super::command::run)
+    }
+
+    fn restore_with(&self, run: &mut Run<'_>) -> Result<(), String> {
+        self.validate()?;
+        let live = self.backend.read_live(run)?;
+        let (target, missing) = self.restore_target(&live);
+        // With none of the saved monitors back, keep whatever is showing a picture.
+        let restored =
+            if target.active().next().is_some() { live.known_to(&target).transition(&target, run) } else { Ok(()) };
+        if missing.is_empty() {
+            return restored;
+        }
+        let waiting = format!("Reconnect {}", missing.join(", "));
+        Err(match restored {
+            Ok(()) => waiting,
+            Err(e) => format!("{waiting}: {e}"),
+        })
+    }
+
+    /// What can be restored now. Every saved output which is ready comes back and
+    /// anything else is left alone. Also names the saved outputs still waiting.
+    fn restore_target(&self, live: &Self) -> (Self, Vec<String>) {
+        let mut missing = Vec::new();
+        let mut target = self.clone();
+        target.heads.retain(|saved| {
+            // A connected TV in standby may not offer its saved mode yet.
+            let ready = live
+                .head(&saved.name)
+                .is_some_and(|now| !saved.active || (now.active || now.can_toggle) && saved.resolve(now).is_ok());
+            if saved.active && !ready {
+                missing.push(saved.name.clone());
+            }
+            ready
+        });
+        let untouched: Vec<_> = live.active().filter(|h| target.head(&h.name).is_none()).collect();
+        // xrandr refuses a screen too small for an output which stays enabled.
+        if let Some((width, height)) = &mut target.framebuffer {
+            for h in &untouched {
+                let (w, rows) = h.size();
+                *width = (*width).max((h.x + w) as u32);
+                *height = (*height).max((h.y + rows) as u32);
+            }
+        }
+        // Close the gap left by an absent monitor, unless another one may occupy it.
+        if !missing.is_empty() && untouched.is_empty() {
+            let x = target.active().map(|h| h.x).min().unwrap_or(0);
+            let y = target.active().map(|h| h.y).min().unwrap_or(0);
+            for h in target.heads.iter_mut().filter(|h| h.active) {
+                h.x -= x;
+                h.y -= y;
+            }
+        }
+        target.compact_priorities();
+        (target, missing)
+    }
+
+    /// Hide the outputs which restoration leaves alone, such as a new monitor.
+    fn known_to(mut self, target: &Self) -> Self {
+        self.heads.retain(|h| target.head(&h.name).is_some());
+        self.compact_priorities();
+        self
+    }
+
+    // Plasma ranks must stay contiguous after leaving outputs out.
+    fn compact_priorities(&mut self) {
+        if self.backend != Backend::KScreen {
+            return;
+        }
+        let mut ranked: Vec<_> = self.heads.iter_mut().filter(|h| h.active).collect();
+        ranked.sort_by_key(|h| h.priority);
+        for (h, priority) in ranked.into_iter().zip(1..) {
+            h.priority = priority;
+        }
     }
 
     fn head(&self, name: &str) -> Option<&Head> {
@@ -337,11 +427,11 @@ impl Layout {
         self.heads.iter().filter(|h| h.active)
     }
 
-    fn validate(&self) -> Result<(), String> {
-        if self.heads.is_empty() || self.heads.len() > 100 || self.active().next().is_none() {
-            return Err("No safe active display layout".into());
+    // Metadata which may become a command argument, active or not.
+    fn validate_outputs(&self) -> Result<(), String> {
+        if self.heads.len() + self.stale.len() > 100 || !self.stale.iter().all(|name| valid_name(name)) {
+            return Err("Invalid or unsupported output metadata".into());
         }
-        let mut priorities = Vec::new();
         for (i, h) in self.heads.iter().enumerate() {
             if !valid_name(&h.name)
                 || h.name == "activeOutput"
@@ -361,9 +451,17 @@ impl Layout {
             if h.modes.iter().any(|m| !ids.insert(&m.id)) {
                 return Err("Duplicate display mode identifier".into());
             }
-            if !h.active {
-                continue;
-            }
+        }
+        Ok(())
+    }
+
+    fn validate(&self) -> Result<(), String> {
+        if self.active().next().is_none() {
+            return Err("No safe active display layout".into());
+        }
+        self.validate_outputs()?;
+        let mut priorities = Vec::new();
+        for (i, h) in self.heads.iter().enumerate().filter(|(_, h)| h.active) {
             if let Some((width, height)) = self.framebuffer {
                 let (w, rows) = h.size();
                 if h.scale != 1. || h.x + w > width as i32 || h.y + rows > height as i32 {
@@ -386,6 +484,7 @@ impl Layout {
     fn matches(&self, live: &Self) -> bool {
         self.backend == live.backend
             && self.framebuffer == live.framebuffer
+            && live.stale.is_empty()
             && self.active().count() == live.active().count()
             && self.active().all(|h| live.head(&h.name).is_some_and(|o| h.matches(o)))
     }
@@ -479,13 +578,15 @@ impl Layout {
         }
     }
 
+    // Restoration only. `self` must already be limited to the outputs in `desired`.
     fn transition(&self, desired: &Self, run: &mut Run<'_>) -> Result<(), String> {
-        self.transition_after(desired, || Ok(()), run)
+        self.transition_after(desired, true, || Ok(()), run)
     }
 
     fn transition_after(
         &self,
         desired: &Self,
+        restoring: bool,
         before_change: impl FnOnce() -> Result<(), String>,
         run: &mut Run<'_>,
     ) -> Result<(), String> {
@@ -493,9 +594,10 @@ impl Layout {
             return Ok(());
         }
         let args = self.args(desired)?;
-        if self.active().any(|h| desired.head(&h.name).is_some_and(|d| d.active)) {
+        // With every screen off there is no picture to protect by staging.
+        if self.active().next().is_none() || self.active().any(|h| desired.head(&h.name).is_some_and(|d| d.active)) {
             before_change()?;
-            return self.execute(args, desired, run).map(|_| ());
+            return self.execute(args, desired, restoring, run).map(|_| ());
         }
         // Enabling a previously inactive TV can fail for lack of bandwidth or a
         // sleeping connector. Require a verified active output before disabling the old one.
@@ -504,18 +606,19 @@ impl Layout {
         both.extend(&target.name, Some(target))?;
         let staged_args = self.args(&both)?;
         before_change()?;
-        let staged = self.execute(staged_args, &both, run)?;
-        staged.execute(staged.args(desired)?, desired, run).map(|_| ())
+        let staged = self.execute(staged_args, &both, restoring, run)?;
+        staged.execute(staged.args(desired)?, desired, restoring, run).map(|_| ())
     }
 
-    fn execute(&self, args: Vec<String>, desired: &Self, run: &mut Run<'_>) -> Result<Self, String> {
+    fn execute(&self, args: Vec<String>, desired: &Self, restoring: bool, run: &mut Run<'_>) -> Result<Self, String> {
         run(self.backend(), &args)?;
         // A zero exit status does not mean the compositor accepted every change.
         for attempt in 0..6 {
             if attempt > 0 {
                 thread::sleep(Duration::from_millis(180));
             }
-            let actual = self.backend.read(run)?;
+            let actual =
+                if restoring { self.backend.read_live(run)?.known_to(desired) } else { self.backend.read(run)? };
             if desired.matches(&actual) {
                 return Ok(actual);
             }

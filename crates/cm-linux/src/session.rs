@@ -31,7 +31,7 @@ pub enum Command {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Phase {
-    Confirm,
+    Confirm(Instant),
     Running,
     Restoring,
 }
@@ -109,7 +109,7 @@ fn poll(control: &Control, commands: &Receiver<Command>) -> Option<Command> {
     }
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Journal {
     version: u8,
@@ -131,16 +131,16 @@ impl Journal {
             }
             Some(layout)
         };
-        // Hotplugging HDMI can change the default even without an explicit audio choice.
-        let sink = if settings.sink.is_empty() && display.is_none() {
-            None
-        } else {
-            let default =
-                audio::outputs().ok().and_then(|outputs| outputs.into_iter().find(|o| o.default).map(|o| o.id));
+        // A display change can reroute HDMI before the user confirms it. A
+        // pure audio change captures its original sink later, at preflight.
+        let sink = if display.is_some() {
+            let default = audio::current_default().ok().flatten();
             if default.is_none() && !settings.sink.is_empty() {
                 return Err(Problem::Audio);
             }
             default
+        } else {
+            None
         };
         Ok(Self { version: 1, display, sink })
     }
@@ -149,7 +149,23 @@ impl Journal {
         self.display.is_none() && self.sink.is_none()
     }
 
-    fn restore(&mut self, paths: &Paths) -> io::Result<()> {
+    fn stage(self, paths: &Paths, pending: &mut Option<Self>) -> Result<()> {
+        storage::write_json(&paths.journal(), &self).map_err(state_error)?;
+        *pending = Some(self);
+        Ok(())
+    }
+
+    fn stage_audio(paths: &Paths, pending: &mut Option<Self>, previous: Option<&str>) -> Result<()> {
+        // A monitor switch already saved both devices, including the sink
+        // that was active before HDMI changed the default.
+        if pending.is_some() {
+            return Ok(());
+        }
+        let sink = previous.ok_or(Problem::Audio)?.to_owned();
+        Self { version: 1, display: None, sink: Some(sink) }.stage(paths, pending)
+    }
+
+    fn restore(&mut self, paths: &Paths, settle_audio: bool) -> io::Result<()> {
         // Both steps must be attempted even when the first one fails. HDMI comes
         // back with the screens, so restore the original audio output last.
         if let Some(layout) = &self.display {
@@ -158,15 +174,32 @@ impl Journal {
                 Err(e) => eprintln!("Não foi possível restaurar as telas: {e}"),
             }
         }
-        if let Some(id) = &self.sink {
-            match audio::set_default(id) {
-                Ok(()) if self.display.is_none() => self.sink = None,
-                // Retrying a pending HDMI layout can change the default again.
-                Ok(()) => {}
-                Err(e) => eprintln!("Não foi possível restaurar o áudio: {e}"),
+        let settle = settle_audio && self.display.is_none();
+        self.restore_sink(|id| audio::restore_default(id, settle), audio::exists);
+        self.persist_remaining(paths)
+    }
+
+    fn restore_sink(
+        &mut self,
+        select: impl FnOnce(&str) -> std::result::Result<(), String>,
+        exists: impl FnOnce(&str) -> std::result::Result<bool, String>,
+    ) {
+        let Some(id) = self.sink.clone() else { return };
+        match select(&id) {
+            Ok(()) if self.display.is_none() => self.sink = None,
+            // Retrying a pending HDMI layout can change the default again.
+            Ok(()) => {}
+            Err(e) => {
+                // An unplugged headset must not block every later session. An
+                // unreachable sound server proves nothing, so keep the journal then.
+                if self.display.is_none() && exists(&id) == Ok(false) {
+                    eprintln!("Aviso: a saída de áudio original \"{id}\" não existe mais e não será restaurada ({e}).");
+                    self.sink = None;
+                } else {
+                    eprintln!("Não foi possível restaurar o áudio: {e}");
+                }
             }
         }
-        self.persist_remaining(paths)
     }
 
     fn persist_remaining(&self, paths: &Paths) -> io::Result<()> {
@@ -184,9 +217,22 @@ fn recover_locked(paths: &Paths) -> io::Result<()> {
         if old.version != 1 || old.empty() {
             return Err(io::Error::new(io::ErrorKind::InvalidData, "Unsupported session journal"));
         }
-        old.restore(paths)?;
+        // A partial recovery can leave only the sink in the journal while
+        // the display server is still finishing an earlier HDMI transition.
+        old.restore(paths, true)?;
     }
     Ok(())
+}
+
+/// The explicit escape hatch for a desktop which can no longer be restored, such
+/// as after selling a monitor. Never while a session still owns the journal.
+pub fn discard_recovery(paths: &Paths) -> Result<()> {
+    let _lock = paths.lock().map_err(state_error)?;
+    match fs::remove_file(paths.journal()) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(problem(Problem::Profile)(e.to_string())),
+    }
 }
 
 pub fn recover(paths: &Paths) -> Result<()> {
@@ -282,38 +328,45 @@ pub fn run(
     recover_locked(paths).map_err(|e| problem(Problem::Restore)(e.to_string()))?;
     // Do not silently ignore an unreadable profile to perform a one-click launch.
     paths.load().map_err(state_error)?;
-    if matches!(target, Target::Steam | Target::Game(_)) && !launcher::steam_available() {
-        return Err(Problem::SteamMissing);
-    }
-    if let Target::Program { path, .. } = target
-        && !crate::programs::executable(path)
-    {
-        return Err(Problem::Launch);
-    }
     let control = paths.listen().map_err(state_error)?;
-    let mut journal = Journal::capture(settings)?;
-    let watchdog = (!journal.empty()).then(Watchdog::arm).transpose().map_err(state_error)?;
-    let mut persisted = false;
+    // Prepare validates custom executables and resolves the launch command
+    // once, before changing devices. A stop can arrive during Flatpak discovery.
+    let prepare_error = match target {
+        Target::Steam | Target::Game(1..) => Problem::SteamMissing,
+        _ => Problem::Launch,
+    };
+    let prepared = launcher::prepare(target).map_err(problem(prepare_error))?;
+    if poll(&control, &commands) == Some(Command::Stop) {
+        return Ok(());
+    }
+    let original = Journal::capture(settings)?;
+    let watchdog =
+        (!original.empty() || !settings.sink.is_empty()).then(Watchdog::arm).transpose().map_err(state_error)?;
+    let mut pending = None;
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         if poll(&control, &commands) == Some(Command::Stop) {
             return Ok(());
         }
-        if let Some(layout) = &journal.display {
+        if let Some(layout) = &original.display {
+            // A journal which cannot be written is not a display failure.
+            let mut unsaved = None;
             layout
                 .apply_game(&settings.display, settings.exclusive, &settings.mode, || {
-                    storage::write_json(&paths.journal(), &journal).map_err(|e| e.to_string())?;
-                    persisted = true;
-                    Ok(())
+                    original.clone().stage(paths, &mut pending).map_err(|e| {
+                        unsaved = Some(e);
+                        format!("{e:?}")
+                    })
                 })
-                .map_err(problem(Problem::Display))?;
+                .map_err(problem(unsaved.unwrap_or(Problem::Display)))?;
             // A stale confirmation sent before the prompt must never approve a later mode.
             while let Some(cmd) = poll(&control, &commands) {
                 if cmd == Command::Stop {
                     return Ok(());
                 }
             }
-            let deadline = Instant::now() + CONFIRM_TIMEOUT;
-            notify(Phase::Confirm);
+            let since = Instant::now();
+            let deadline = since + CONFIRM_TIMEOUT;
+            notify(Phase::Confirm(since));
             loop {
                 let answer = poll(&control, &commands);
                 if answer == Some(Command::Stop) {
@@ -327,24 +380,42 @@ pub fn run(
                 }
                 thread::sleep(Duration::from_millis(40));
             }
-            layout
-                .verify_game(&settings.display, settings.exclusive, &settings.mode)
-                .map_err(problem(Problem::Display))?;
         }
         if !settings.sink.is_empty() {
-            if !persisted {
-                // The selected output was already active or this is an audio-only
-                // session. Never undo monitor changes that we did not make.
-                journal.display = None;
-                storage::write_json(&paths.journal(), &journal).map_err(state_error)?;
-                persisted = true;
+            let (mut stopped, mut unsaved) = (false, None);
+            let routed = audio::set_default_with_preflight(
+                &settings.sink,
+                |previous| {
+                    Journal::stage_audio(paths, &mut pending, previous).map_err(|e| {
+                        unsaved = Some(e);
+                        format!("{e:?}")
+                    })
+                },
+                // Polling consumes the request, so remember it.
+                || {
+                    stopped |= poll(&control, &commands) == Some(Command::Stop);
+                    stopped
+                },
+            );
+            if stopped {
+                return Ok(());
             }
-            audio::set_default(&settings.sink).map_err(problem(Problem::Audio))?;
+            routed.map_err(problem(unsaved.unwrap_or(Problem::Audio)))?;
         }
         if poll(&control, &commands) == Some(Command::Stop) {
             return Ok(());
         }
-        let mut running = launcher::launch(target).map_err(problem(Problem::Launch))?;
+        // Audio negotiation can take several seconds. Recheck the confirmed
+        // layout *after* it, even when only the audio needed a recovery file.
+        if let Some(layout) = &original.display {
+            layout
+                .verify_game(&settings.display, settings.exclusive, &settings.mode)
+                .map_err(problem(Problem::Display))?;
+        }
+        if poll(&control, &commands) == Some(Command::Stop) {
+            return Ok(());
+        }
+        let mut running = prepared.launch().map_err(problem(Problem::Launch))?;
         notify(Phase::Running);
         loop {
             if running.finished().map_err(problem(Problem::Launch))? {
@@ -359,13 +430,14 @@ pub fn run(
     .unwrap_or(Err(Problem::Launch));
     notify(Phase::Restoring);
     if let Some(guard) = watchdog {
-        let restored = if persisted {
-            journal.restore(paths).or_else(|_| {
+        let restored = if let Some(mut journal) = pending {
+            let settle_audio = journal.display.is_some();
+            journal.restore(paths, settle_audio).or_else(|_| {
                 if journal.empty() {
                     return journal.persist_remaining(paths);
                 }
                 thread::sleep(Duration::from_millis(500));
-                journal.restore(paths)
+                journal.restore(paths, settle_audio)
             })
         } else {
             Ok(())
@@ -428,6 +500,74 @@ mod tests {
         journal.sink = None;
         journal.persist_remaining(&paths).unwrap();
         assert!(!paths.recovery_pending());
+        fs::remove_dir_all(paths.state).unwrap();
+    }
+
+    #[test]
+    fn only_an_idle_session_can_discard_recovery() {
+        let paths = isolated("discard");
+        assert_eq!(discard_recovery(&paths), Ok(()));
+        // Even a journal which cannot be read can be given up.
+        fs::write(paths.journal(), "{").unwrap();
+        let lock = paths.lock().unwrap();
+        assert_eq!(discard_recovery(&paths), Err(Problem::Busy));
+        assert!(paths.recovery_pending());
+        drop(lock);
+        assert_eq!(discard_recovery(&paths), Ok(()));
+        assert!(!paths.recovery_pending());
+        fs::create_dir(paths.journal()).unwrap();
+        assert_eq!(discard_recovery(&paths), Err(Problem::Profile));
+        fs::remove_dir_all(paths.state).unwrap();
+    }
+
+    #[test]
+    fn a_vanished_sink_releases_the_journal_but_an_unreachable_server_does_not() {
+        let paths = isolated("vanished");
+        let gone = |_: &str| Err("audio sink unavailable".to_string());
+        let mut journal = Journal { version: 1, display: None, sink: Some("headset".into()) };
+        for answer in [Ok(true), Err("sound server unreachable".to_string())] {
+            journal.restore_sink(gone, |_| answer);
+            assert!(journal.persist_remaining(&paths).is_err());
+            assert!(paths.recovery_pending());
+        }
+        // The sink may still return with a screen which has not been restored.
+        journal.display = Some(serde_json::from_str(r#"{"backend":"KScreen","heads":[],"framebuffer":null}"#).unwrap());
+        journal.restore_sink(gone, |_| panic!("displays are still pending"));
+        assert_eq!(journal.sink.as_deref(), Some("headset"));
+        journal.display = None;
+        journal.restore_sink(gone, |id| {
+            assert_eq!(id, "headset");
+            Ok(false)
+        });
+        journal.persist_remaining(&paths).unwrap();
+        assert!(!paths.recovery_pending());
+        fs::remove_dir_all(paths.state).unwrap();
+    }
+
+    #[test]
+    fn audio_recovery_only_records_the_first_touched_route() {
+        let paths = isolated("route");
+        let mut pending = None;
+        // Without a known default and without display recovery there is no
+        // safe audio change to make.
+        assert_eq!(Journal::stage_audio(&paths, &mut pending, None), Err(Problem::Audio));
+        assert!(pending.is_none() && !paths.recovery_pending());
+        Journal::stage_audio(&paths, &mut pending, Some("desktop")).unwrap();
+        Journal::stage_audio(&paths, &mut pending, Some("hdmi")).unwrap();
+        let saved: Journal = storage::read_json(&paths.journal()).unwrap().unwrap();
+        assert!(saved.display.is_none());
+        assert_eq!(saved.sink.as_deref(), Some("desktop"));
+        assert_eq!(pending.unwrap().sink, saved.sink);
+        fs::remove_dir_all(paths.state).unwrap();
+    }
+
+    #[test]
+    fn failed_audio_journal_does_not_mark_the_desktop_as_changed() {
+        let paths = isolated("route-failure");
+        fs::create_dir(paths.journal()).unwrap();
+        let mut pending = None;
+        assert!(Journal::stage_audio(&paths, &mut pending, Some("desktop")).is_err());
+        assert!(pending.is_none());
         fs::remove_dir_all(paths.state).unwrap();
     }
 

@@ -14,6 +14,27 @@ licenses="$share/licenses/consolemode-preview"
 install -Dm755 "$1" "$stage/usr/bin/consolemode"
 install -Dm644 "build/linux/$id.desktop" "$share/applications/$id.desktop"
 install -Dm644 src/ConsoleMode/Assets/Intro/logo.png "$share/pixmaps/$id.png"
+# Extra launcher metadata and a full-screen action in the Plasma menu. The source
+# entry ends inside [Desktop Entry], so the first keys below belong to that group.
+cat >> "$share/applications/$id.desktop" <<'EOF'
+Comment=Use this PC like a console on the TV
+Comment[pt_BR]=Use este PC como um console na TV
+Comment[es]=Usa este PC como una consola en la TV
+Comment[de]=Diesen PC wie eine Konsole am Fernseher nutzen
+Comment[fr]=Utilisez ce PC comme une console sur la télé
+Comment[ru]=Используйте этот ПК как консоль на телевизоре
+Keywords=console;tv;couch;gaming;games;steam;big picture;heroic;lutris;
+Actions=Fullscreen;
+
+[Desktop Action Fullscreen]
+Name=Open in full screen
+Name[pt_BR]=Abrir em tela cheia
+Name[es]=Abrir en pantalla completa
+Name[de]=Im Vollbild öffnen
+Name[fr]=Ouvrir en plein écran
+Name[ru]=Открыть в полноэкранном режиме
+Exec=consolemode --fullscreen
+EOF
 desktop-file-validate "$share/applications/$id.desktop"
 install -d "$licenses"
 install -m644 LICENSE vendor/gpui_windows/LICENSE-APACHE crates/cm-ui/assets/fonts/*-OFL.txt "$licenses/"

@@ -6,6 +6,48 @@ Como testar em build de desenvolvimento: `dotnet build src/ConsoleMode -c Debug 
 
 > **Desde a 1.7.0 o app só tem a interface Console.** Itens antigos deste roteiro que falam da interface Desktop, de "Ajustes" ou do "modo PC" valem para a aba **Sistema** (ou não se aplicam mais, como o botão "Modo desktop" e a opção Interface). O roteiro da interface única e do tour está em "Interface única e tour guiado", no fim.
 
+## Linux (CachyOS — KDE Plasma 6 Wayland e X11)
+
+Prévia experimental. Use o pacote dos artefatos do workflow **Console Mode 2 Linux** ([instalação](v2/LINUX.pt-BR.md)) em hardware dedicado. Registre o commit, a versão do CachyOS e do Plasma, a sessão (Wayland ou X11), a GPU com o driver e o resultado. Faça os itens de tela, áudio e recuperação nas duas sessões.
+
+### Pacote e interface
+
+- [ ] Rodar `sha256sum -c SHA256SUMS` e instalar com `sudo pacman -U`. Conferir o item no menu do Plasma, o ícone, a busca por “console” e a ação **Abrir em tela cheia**.
+- [ ] Rodar `pacman -Qkk consolemode-preview`, instalar de novo por cima e depois remover com `sudo pacman -R consolemode-preview`. Nenhum arquivo aparece alterado, o perfil em `~/.config/consolemode/` é preservado, e o binário e o item do menu somem.
+- [ ] Em uma GPU real com Vulkan (AMD, Intel e NVIDIA, conforme houver), abrir a interface e conferir fontes, imagens, animações e redimensionamento sem falhas visuais. Testar `--fullscreen` e alternar com **F11**, também em TV 4K com escala.
+
+### Telas
+
+- [ ] No Plasma 6 Wayland (`kscreen-doctor`) e no X11 (`xrandr`), escolher a TV, primeiro mantendo as outras telas e depois em modo exclusivo. Ao encerrar, conferir posições, tela principal, resolução, taxa, escala e rotação da mesa.
+- [ ] Testar os modos que a TV anuncia, como 4K a 120 Hz e a 59,94 Hz. Conferir no menu da TV que o modo escolhido está ativo.
+- [ ] Na confirmação de **15 s**, aceitar, cancelar e deixar expirar. Sem aceite, a mesa volta e o jogo não abre.
+- [ ] Desligar e, em outra tentativa, desconectar a TV durante a sessão. Ao encerrar, as telas da mesa voltam mesmo que a restauração fique parcial, com aviso. Religar a TV e rodar `consolemode --recover`.
+- [ ] Com uma recuperação pendente e uma tela removida de vez (ou depois de trocar entre Wayland e X11), rodar `consolemode --recover` e depois `consolemode --recover --discard`. O segundo apaga o arquivo pendente, e uma nova sessão pode ser iniciada.
+
+### Áudio
+
+- [ ] Escolher o áudio HDMI da TV com `pactl` (PipeWire Pulse). O jogo toca na TV e a saída anterior volta ao encerrar.
+- [ ] Repetir sem `pactl` disponível, pelo caminho `pw-dump`/`wpctl` do WirePlumber.
+- [ ] Usar uma TV que demora a acordar e a publicar a saída HDMI. O som vai para a TV ou o app avisa e restaura, sem escolher outra saída.
+- [ ] Começar com fone Bluetooth ou USB como saída padrão, desligar ou desconectar o fone durante a sessão e encerrar. As telas voltam, o app registra aviso sobre a saída ausente e limpa o registro sem travar sessões futuras.
+
+### Controles físicos
+
+- [ ] Com Xbox e DualSense, por cabo e Bluetooth, navegar, mudar valores, voltar, trocar de aba e reconectar o controle com o app aberto.
+- [ ] Abrir uma sessão e manter A/✕ segurado. A confirmação da imagem só aceita um aperto novo.
+- [ ] Durante o jogo, segurar **View + Menu** (Xbox) e **Create + Options** (DualSense) por 1 s. A sessão encerra uma única vez. Um toque curto não faz nada.
+
+### Iniciadores
+
+- [ ] Steam nativa e Flatpak: abrir o Big Picture e um jogo direto, com o cliente aberto e fechado. A Steam continua aberta depois de encerrar.
+- [ ] Heroic e Lutris, já abertos e fechados: a sessão continua ativa até o encerramento manual, e o iniciador permanece aberto.
+- [ ] Adicionar um AppImage pelo seletor do KDE (`xdg-desktop-portal-kde`), cancelar uma seleção, jogar e remover o card. O arquivo continua no disco.
+
+### Quedas e reinício
+
+- [ ] Durante uma sessão ativa, encerrar o app com `SIGKILL`. As telas e o áudio voltam sozinhos.
+- [ ] Durante uma sessão ativa, fazer logout e, em outra tentativa, reiniciar o PC. Na próxima abertura o app recupera a mesa ou mantém a pendência para `consolemode --recover`.
+
 ## 2.0 — Candidata para Windows x64
 
 Use um PC de validação ou uma VM descartável para instalação, atualização e falhas de arquivo. Para tela, áudio e controle, use hardware dedicado. As instruções de build C# acima se referem à 1.x. Registre versão, SHA, hash do instalador, Windows e resultado de cada tentativa.

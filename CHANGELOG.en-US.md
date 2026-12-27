@@ -4,6 +4,8 @@ English (US) release notes, mirroring CHANGELOG.md (Brazilian Portuguese). Befor
 
 ## [Unreleased]
 
+- Experimental Linux preview (CachyOS, KDE Plasma 6 on Wayland and X11): choose the session display, video mode and audio output, launch Steam, Heroic, Lutris or your own app, and restore the desktop when you finish. The package comes from the validation artifacts and stays outside the Windows update channel.
+
 - The next 2.0 preview can offer the stable release. The app checks that the installer and its SHA-256 belong to the same release and defers installation if a session starts during the download.
 - Unreadable profiles are protected against overwrites. Editing one game option preserves other imported settings. Log rotation now handles multibyte characters, and diagnostic reports hide URLs.
 - The Home background preference now works. You can require picture confirmation every session. Confirmation is remembered only when you reply in time and the requested mode is active. We removed inactive vibration and scaling controls and clarified that the previous audio output is restored.
