@@ -10,6 +10,8 @@ public static class PackageLogo
     /// <summary>The best file among <paramref name="files"/> (names in the logo's folder), or null.</summary>
     public static string? Pick(string manifestLogo, IEnumerable<string> files)
     {
+        // Appx manifests use Windows separators even on a Unix test host.
+        manifestLogo = manifestLogo.Replace('\\', '/');
         var stem = Path.GetFileNameWithoutExtension(manifestLogo);
         var extension = Path.GetExtension(manifestLogo);
         if (string.IsNullOrWhiteSpace(stem)) return null;
@@ -18,8 +20,9 @@ public static class PackageLogo
         var bestScore = int.MinValue;
         foreach (var file in files)
         {
-            var name = Path.GetFileName(file);
-            if (!name.StartsWith(stem, StringComparison.OrdinalIgnoreCase)
+            var name = Path.GetFileName(file.Replace('\\', '/'));
+            if (name.Length < stem.Length + extension.Length
+                || !name.StartsWith(stem, StringComparison.OrdinalIgnoreCase)
                 || !name.EndsWith(extension, StringComparison.OrdinalIgnoreCase)) continue;
             var rest = name[stem.Length..^extension.Length];
             // "Logo2.png" is another file, not a variant of "Logo.png".

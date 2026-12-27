@@ -16,7 +16,8 @@ pub struct Game {
     pub cover: Option<PathBuf>,
 }
 
-/// Steam's install folder (registry, then the default path).
+/// Windows uses the registry and default path. Linux selects the client and
+/// its library together so a Flatpak never dispatches via a stale native install.
 pub fn steam_dir() -> Option<PathBuf> {
     #[cfg(windows)]
     {
@@ -30,46 +31,79 @@ pub fn steam_dir() -> Option<PathBuf> {
         let d = PathBuf::from(r"C:\Program Files (x86)\Steam");
         d.exists().then_some(d)
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    { cm_linux::launcher::steam_dir() }
+    #[cfg(not(any(windows, target_os = "linux")))]
     { None }
 }
 
-/// Installed games with art, most recently played first.
+/// Installed games, most recently played first. Linux can use text cards while
+/// Steam is still downloading artwork on a fresh installation.
 pub fn recent_games(steam: &Path, limit: usize) -> Vec<Game> {
-    let cache = steam.join(r"appcache\librarycache");
+    if limit == 0 { return Vec::new(); }
+    let cache = steam.join("appcache").join("librarycache");
     // only games: Steam also installs tools and apps (Wallpaper Engine, Lossless Scaling, redistributables)
-    let types = fs::read(steam.join(r"appcache\appinfo.vdf")).map(|b| crate::appinfo::app_types(&b)).unwrap_or_default();
-    let is_game = |id: u32| types.is_empty() || types.get(&id).is_some_and(|t| t == "game");
+    let types = fs::read(steam.join("appcache").join("appinfo.vdf")).map(|b| crate::appinfo::app_types(&b)).unwrap_or_default();
+    #[cfg(not(target_os = "linux"))]
+    let is_game = |id: u32, _: &str| types.is_empty() || types.get(&id).is_some_and(|t| t == "game");
+    #[cfg(target_os = "linux")]
+    let is_game = |id: u32, name: &str| types.get(&id).map_or_else(|| !runtime(name), |t| t == "game");
     let mut games: Vec<Game> = library_folders(steam)
         .into_iter()
         .flat_map(|lib| fs::read_dir(lib.join("steamapps")).into_iter().flatten().flatten())
         .filter(|e| e.file_name().to_string_lossy().starts_with("appmanifest_"))
         .filter_map(|e| parse_manifest(&fs::read_to_string(e.path()).ok()?))
-        .filter(|(app_id, _, _)| is_game(*app_id))
+        .filter(|(app_id, name, _)| is_game(*app_id, name))
         .filter_map(|(app_id, name, last_played)| {
             let art = Art::find(&cache.join(app_id.to_string()));
-            // tools and redistributables have no hero art: only games show up
+            #[cfg(not(target_os = "linux"))]
             art.hero.as_ref()?;
             Some(Game { app_id, name: clean_name(&name), last_played, hero: art.hero, hero_blur: art.hero_blur, logo: art.logo, cover: art.cover })
         })
         .collect();
     games.sort_by(|a, b| b.last_played.cmp(&a.last_played));
+    #[cfg(not(target_os = "linux"))]
     games.dedup_by_key(|g| g.app_id);
+    #[cfg(target_os = "linux")]
+    {
+        // A migrated game can have manifests in two libraries with different timestamps.
+        let mut seen = std::collections::HashSet::new();
+        games.retain(|g| seen.insert(g.app_id));
+    }
     games.truncate(limit);
     games
 }
 
 fn library_folders(steam: &Path) -> Vec<PathBuf> {
+    #[cfg(target_os = "linux")]
+    let mut out = vec![steam.canonicalize().unwrap_or_else(|_| steam.to_owned())];
+    #[cfg(not(target_os = "linux"))]
     let mut out = vec![steam.to_path_buf()];
-    if let Ok(vdf) = fs::read_to_string(steam.join(r"steamapps\libraryfolders.vdf")) {
+    if let Ok(vdf) = fs::read_to_string(steam.join("steamapps").join("libraryfolders.vdf")) {
         for line in vdf.lines() {
             if let Some(v) = vdf_value(line, "path") {
                 let p = PathBuf::from(v.replace("\\\\", "\\"));
+                #[cfg(target_os = "linux")]
+                let p = {
+                    if !p.is_absolute() { continue; }
+                    let Ok(dir) = p.canonicalize() else { continue };
+                    dir
+                };
                 if !out.contains(&p) { out.push(p); }
             }
         }
     }
     out
+}
+
+/// Fallback only for games missing from Steam's local appinfo metadata.
+#[cfg(target_os = "linux")]
+fn runtime(name: &str) -> bool {
+    name.starts_with("Steam Linux Runtime") || name.starts_with("Steamworks Common Redistributables")
+        || name.starts_with("Proton - ") || name.starts_with("Proton Experimental")
+        || name.starts_with("Proton Hotfix") || name.starts_with("Proton EasyAntiCheat Runtime")
+        || name.starts_with("Proton BattlEye Runtime")
+        || name.strip_prefix("Proton ").is_some_and(|version| version.starts_with(|c: char| c.is_ascii_digit()))
 }
 
 /// `"key"   "value"` → value.
@@ -81,6 +115,11 @@ fn vdf_value<'a>(line: &'a str, key: &str) -> Option<&'a str> {
 fn parse_manifest(text: &str) -> Option<(u32, String, u64)> {
     let (mut id, mut name, mut last) = (None, None, 0);
     for line in text.lines() {
+        #[cfg(target_os = "linux")]
+        if let Some(flags) = vdf_value(line, "StateFlags") {
+            // FullyInstalled can be combined with UpdateRequired and other flags.
+            if flags.parse::<u32>().ok()? & 4 == 0 { return None; }
+        }
         if id.is_none() { if let Some(v) = vdf_value(line, "appid") { id = v.parse().ok(); } }
         if name.is_none() { if let Some(v) = vdf_value(line, "name") { name = Some(v.to_string()); } }
         if let Some(v) = vdf_value(line, "LastPlayed") { last = v.parse().unwrap_or(0); }
@@ -137,5 +176,38 @@ mod tests {
         assert_eq!(ago_pt(0, 1000), "nunca");
         assert_eq!(ago_pt(0 + 1, 15 * 86_400 + 1), "há 15 dias");
         assert_eq!(ago_pt(1, 60 * 86_400), "há 2 meses");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_finds_external_libraries_cold_art_and_one_copy_of_each_game() {
+        let root = std::env::temp_dir().join(format!("cm-steam-linux-{}", std::process::id()));
+        let home = root.join("Steam");
+        let external = root.join("Other drive");
+        let apps = home.join("steamapps");
+        let extra = external.join("steamapps");
+        fs::create_dir_all(&apps).unwrap();
+        fs::create_dir_all(&extra).unwrap();
+        fs::write(apps.join("libraryfolders.vdf"), format!("\"path\"\t\"{}\"\n\"path\"\t\"{}\"\n", home.display(), external.display())).unwrap();
+        let game = |dir: &Path, id: u32, name: &str, last: u32, flags: u32| {
+            fs::write(dir.join(format!("appmanifest_{id}.acf")),
+                format!("\"appid\" \"{id}\"\n\"name\" \"{name}\"\n\"LastPlayed\" \"{last}\"\n\"StateFlags\" \"{flags}\"\n")).unwrap();
+        };
+        game(&apps, 10, "Old copy", 10, 4);
+        game(&extra, 10, "Most recent", 100, 6);
+        game(&apps, 20, "Installed without art", 50, 4);
+        game(&apps, 30, "Steam Linux Runtime 3.0 (sniper)", 200, 4);
+        game(&apps, 40, "Proton 9.0", 200, 4);
+        game(&apps, 50, "Incomplete", 300, 2);
+        let art = home.join("appcache/librarycache/10/hash");
+        fs::create_dir_all(&art).unwrap();
+        fs::write(art.join("library_hero.jpg"), b"image").unwrap();
+        let games = recent_games(&home, 10);
+        assert_eq!(games.iter().map(|g| g.app_id).collect::<Vec<_>>(), [10, 20]);
+        assert_eq!(games[0].name, "Most recent");
+        assert_eq!(games[0].hero, Some(art.join("library_hero.jpg")));
+        assert!(games[1].hero.is_none());
+        assert_eq!(recent_games(&home, 1).len(), 1);
+        let _ = fs::remove_dir_all(root);
     }
 }

@@ -1,0 +1,25 @@
+{
+  "outputs": [
+    {
+      "name": "DP-1", "id": 1, "connected": true, "enabled": true, "priority": 1,
+      "pos": { "x": 0, "y": 0 }, "rotation": 2, "scale": 1.25,
+      "currentModeId": "1", "preferredModes": ["1"], "clones": [], "replicationSource": 0,
+      "modes": [
+        { "id": "1", "size": { "width": 2560, "height": 1440 }, "refreshRate": 164.99800109863281 },
+        { "id": "2", "size": { "width": 2560, "height": 1440 }, "refreshRate": 60.0 }
+      ]
+    },
+    {
+      "name": "HDMI-A-1", "id": 2, "connected": true, "enabled": true, "priority": 2,
+      "pos": { "x": 1152, "y": 0 }, "rotation": 1, "scale": 2,
+      "currentModeId": "5", "preferredModes": ["4"], "clones": [], "replicationSource": 0,
+      "hdr": true, "vrrPolicy": 2,
+      "modes": [
+        { "id": "4", "size": { "width": 3840, "height": 2160 }, "refreshRate": 59.939998626708984 },
+        { "id": "5", "size": { "width": 3840, "height": 2160 }, "refreshRate": 119.87999725341797 }
+      ]
+    },
+    { "name": "DP-2", "id": 3, "connected": false }
+  ],
+  "screen": { "currentSize": { "width": 3072, "height": 2048 } }
+}

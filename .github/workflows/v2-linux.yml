@@ -32,6 +32,7 @@ jobs:
       - name: Native build dependencies
         run: bash build/linux/ci-deps.sh
       - uses: actions/cache@v5
+        id: rust-cache
         with:
           path: |
             ~/.cargo/registry/index
@@ -42,21 +43,20 @@ jobs:
           restore-keys: |
             cm2-linux-ubuntu24-v1-${{ hashFiles('Cargo.lock') }}-
             cm2-linux-ubuntu24-v1-
-      - name: Resolve the X11 and Wayland feature graph
+      - name: Validate the locked dependency graph
+        run: cargo metadata --locked --format-version 1 --filter-platform x86_64-unknown-linux-gnu > /dev/null
+      - name: Test the session engine and the portable core
+        run: cargo test --workspace --locked --no-fail-fast
+      - name: Build Console Mode for X11 and Wayland
+        if: ${{ !cancelled() }}
+        run: cargo build --locked -p cm-app --bin ConsoleMode2
+      - name: Exercise isolated X11, audio and launcher sessions
+        if: ${{ !cancelled() && hashFiles('target/debug/ConsoleMode2') != '' }}
         run: |
-          sed -i 's/^gpui_platform.workspace = true$/gpui_platform = { workspace = true, features = ["x11", "wayland"] }/' crates/cm-app/Cargo.toml
-          cargo metadata --format-version 1 --filter-platform x86_64-unknown-linux-gnu > /dev/null
-          grep -F 'name = "wayland-client"' Cargo.lock
-          grep -F 'name = "x11rb"' Cargo.lock
-      - uses: actions/upload-artifact@v7
-        with:
-          name: linux-dependency-lock
-          path: Cargo.lock
-          retention-days: 1
-      - name: Check the portable core
-        run: cargo test --locked -p cm-core
-      - name: Build the shared graphics dependencies through the workspace
-        run: cargo build --locked -p cm-ui
+          export XDG_RUNTIME_DIR="$(mktemp -d)" XDG_SESSION_TYPE=x11 HOME="$(mktemp -d)"
+          pulseaudio --start --exit-idle-time=-1
+          dbus-run-session -- xvfb-run -a -s "-screen 0 1600x900x24 -noreset" \
+              bash build/linux/ci-launchers.sh "$PWD/target/debug/ConsoleMode2"
 
   legacy:
     name: Legacy compatibility tests

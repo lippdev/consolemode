@@ -39,6 +39,14 @@ public class PackageLogoTests
         Assert.Equal("StoreLogo.png", PackageLogo.Pick(@"Assets\StoreLogo.png", ["StoreLogo.png", "Other.png"]));
 
     [Fact]
+    public void Manifest_and_asset_paths_can_use_different_separators() =>
+        Assert.Equal(@"assets\Logo.scale-200.png", PackageLogo.Pick("Assets/Logo.png", [@"assets\Logo.scale-200.png"]));
+
+    [Fact]
+    public void Overlapping_stem_and_extension_are_not_a_valid_logo() =>
+        Assert.Null(PackageLogo.Pick("Logo.png.png", ["Logo.png"]));
+
+    [Fact]
     public void Other_logos_and_extensions_are_ignored() =>
         Assert.Null(PackageLogo.Pick("Logo.png", ["Logo.targetsize-256.jpg", "Logo2.png", "Splash.png"]));
 }

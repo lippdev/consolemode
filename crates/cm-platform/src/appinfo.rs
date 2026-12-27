@@ -16,7 +16,8 @@ pub fn app_types(bytes: &[u8]) -> HashMap<u32, String> {
     r.u32(); // universe
     let strings = if magic == V29 {
         let Some(off) = r.u64() else { return out };
-        string_table(bytes, off as usize)
+        let Ok(offset) = usize::try_from(off) else { return out };
+        string_table(bytes, offset)
     } else {
         Vec::new()
     };
@@ -25,7 +26,7 @@ pub fn app_types(bytes: &[u8]) -> HashMap<u32, String> {
         let Some(app_id) = r.u32() else { break };
         if app_id == 0 { break; }
         let Some(size) = r.u32() else { break };
-        let end = r.i + size as usize;
+        let Some(end) = r.i.checked_add(size as usize) else { break };
         if end > bytes.len() { break; }
         // info state, last updated, PICS token, sha1, change number, binary sha1
         r.i += 4 + 4 + 8 + 20 + 4 + 20;
@@ -45,6 +46,8 @@ fn string_table(b: &[u8], off: usize) -> Vec<String> {
 /// Walks the app's key/values and returns appinfo → common → type.
 fn find_type(r: &mut Reader, strings: &[String], v29: bool) -> Option<String> {
     fn walk(r: &mut Reader, s: &[String], v29: bool, depth: usize, in_common: bool) -> Option<Option<String>> {
+        // Treat corrupted cache data as missing metadata, not an unbounded call stack.
+        if depth > 64 { return None; }
         let mut found = None;
         loop {
             let t = r.u8()?;
@@ -70,7 +73,12 @@ fn find_type(r: &mut Reader, strings: &[String], v29: bool) -> Option<String> {
 struct Reader<'a> { b: &'a [u8], i: usize }
 
 impl<'a> Reader<'a> {
-    fn take(&mut self, n: usize) -> Option<&'a [u8]> { let s = self.b.get(self.i..self.i + n)?; self.i += n; Some(s) }
+    fn take(&mut self, n: usize) -> Option<&'a [u8]> {
+        let end = self.i.checked_add(n)?;
+        let s = self.b.get(self.i..end)?;
+        self.i = end;
+        Some(s)
+    }
     fn u8(&mut self) -> Option<u8> { Some(self.take(1)?[0]) }
     fn u32(&mut self) -> Option<u32> { Some(u32::from_le_bytes(self.take(4)?.try_into().ok()?)) }
     fn u64(&mut self) -> Option<u64> { Some(u64::from_le_bytes(self.take(8)?.try_into().ok()?)) }
@@ -88,6 +96,22 @@ impl<'a> Reader<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn invalid_string_table_offset_is_ignored() {
+        let mut file = V29.to_le_bytes().to_vec();
+        file.extend(1u32.to_le_bytes());
+        file.extend(u64::MAX.to_le_bytes());
+        assert!(app_types(&file).is_empty());
+    }
+
+    #[test]
+    fn invalid_key_nesting_is_bounded() {
+        let data = [0x00, b'x', 0x00].repeat(256);
+        let mut r = Reader { b: &data, i: 0 };
+        assert!(find_type(&mut r, &[], false).is_none());
+        assert!(r.i < data.len());
+    }
 
     /// A tiny v28 file with one app: appinfo { common { type "Game" } }.
     #[test]

@@ -6,43 +6,84 @@
 //! Opens as a normal window (minimize, maximize, close). `--fullscreen` opens fullscreen on the
 //! primary screen (what a console session will use); `--quit-after <s>` is for tests.
 
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
-mod battery;
-mod bind;
-mod custom_apps;
-mod desk;
-mod engine;
-mod guide_tour;
-mod gaming_home;
-mod hardware;
-mod helper_apps;
-mod intro;
-mod home;
 mod i18n;
+
+#[cfg(target_os = "linux")]
+mod linux;
+
+#[cfg(target_os = "linux")]
+fn main() -> std::process::ExitCode { linux::main() }
+
+#[cfg(not(any(windows, target_os = "linux")))]
+compile_error!("Console Mode 2 supports Windows and Linux.");
+
+#[cfg(windows)]
+mod battery;
+#[cfg(windows)]
+mod bind;
+#[cfg(windows)]
+mod custom_apps;
+#[cfg(windows)]
+mod desk;
+#[cfg(windows)]
+mod engine;
+#[cfg(windows)]
+mod guide_tour;
+#[cfg(windows)]
+mod gaming_home;
+#[cfg(windows)]
+mod hardware;
+#[cfg(windows)]
+mod helper_apps;
+#[cfg(windows)]
+mod intro;
+#[cfg(windows)]
+mod home;
+#[cfg(windows)]
 mod input;
+#[cfg(windows)]
 mod overlays;
+#[cfg(windows)]
 mod pad_shortcuts;
+#[cfg(windows)]
 mod report;
+#[cfg(windows)]
 mod settings;
+#[cfg(windows)]
 mod sound;
+#[cfg(windows)]
 mod stage;
+#[cfg(windows)]
 mod tour;
+#[cfg(windows)]
 mod tv;
+#[cfg(windows)]
 mod shell;
+#[cfg(windows)]
 mod updates;
+#[cfg(windows)]
 mod wake;
+#[cfg(windows)]
 mod welcome;
+#[cfg(windows)]
 mod video;
+#[cfg(windows)]
 mod whats_new;
 
+#[cfg(windows)]
 use std::{sync::Arc, time::Duration};
 
+#[cfg(windows)]
 use futures::StreamExt;
+#[cfg(windows)]
 use gpui::{App, Bounds, WindowBounds, WindowOptions, prelude::*, px, size};
 
+#[cfg(windows)]
 use home::{Brand, Console, Item, Launcher};
 
+#[cfg(windows)]
 fn main() {
     let t0 = std::time::Instant::now();
     let args: Vec<String> = std::env::args().collect();
@@ -248,6 +289,7 @@ fn main() {
 }
 
 /// Launchers present on this PC, the "add app" card, then the recent Steam games.
+#[cfg(windows)]
 fn load_items(playnite_path: &str) -> (Vec<Item>, Option<Arc<gpui::RenderImage>>) {
     let steam_dir = cm_platform::steam::steam_dir();
     let games = steam_dir.as_deref().map(|d| cm_platform::steam::recent_games(d, 12)).unwrap_or_default();
@@ -273,6 +315,7 @@ fn load_items(playnite_path: &str) -> (Vec<Item>, Option<Arc<gpui::RenderImage>>
     (items, steam_icon)
 }
 
+#[cfg(windows)]
 fn image_size(p: &std::path::Path) -> Option<(u32, u32)> {
     // PNG header: width/height are big-endian at bytes 16..24
     use std::io::Read;
@@ -285,6 +328,7 @@ fn image_size(p: &std::path::Path) -> Option<(u32, u32)> {
 /// The app's log: `consolemode2.log` in its data folder once known (temp before that), with a
 /// time stamp; kept under ~512 KB by dropping the older half. `ConsoleMode2-startup.log` in temp
 /// stays as a mirror for development scripts.
+#[cfg(windows)]
 fn startup_log(line: &str) {
     use std::io::Write;
     static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -302,9 +346,11 @@ fn startup_log(line: &str) {
     }
 }
 
+#[cfg(windows)]
 pub static LOG_DIR: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
 
 /// Bound both the profile log and the development mirror. Only read the retained tail.
+#[cfg(windows)]
 fn trim_log(path: &std::path::Path) -> std::io::Result<()> {
     use std::io::{Read, Seek, SeekFrom};
     let mut file = std::fs::File::open(path)?;
@@ -314,11 +360,12 @@ fn trim_log(path: &std::path::Path) -> std::io::Result<()> {
     std::fs::write(path, complete_lines(&tail))
 }
 
+#[cfg(windows)]
 fn complete_lines(bytes: &[u8]) -> &[u8] {
     bytes.iter().position(|b| *b == b'\n').map_or(&[][..], |i| &bytes[i + 1..])
 }
 
-#[cfg(test)]
+#[cfg(all(test, windows))]
 mod log_tests {
     #[test]
     fn log_rotation_skips_a_partial_utf8_character_and_its_line() {

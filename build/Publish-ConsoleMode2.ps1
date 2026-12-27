@@ -49,7 +49,7 @@ try {
     Write-Host "Compilando (release)..."
     # cargo reports progress on stderr; Windows PowerShell 5.1 would turn that into an error
     $ErrorActionPreference = "Continue"
-    & cargo build -p cm-app --release --locked
+    & cargo build -p cm-app --features windows-home --release --locked
     $code = $LASTEXITCODE
     $ErrorActionPreference = "Stop"
     if ($code -ne 0) { throw "cargo build falhou" }

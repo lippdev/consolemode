@@ -14,8 +14,9 @@
 //! the data and are translated only where they are drawn, so every comparison (`title == …`,
 //! `"Ligado"`) works in any language. Log lines stay Portuguese and are not translated.
 
+#[cfg(windows)]
+use std::borrow::Cow;
 use std::{
-    borrow::Cow,
     collections::HashMap,
     fmt::Display,
     sync::{OnceLock, atomic::{AtomicUsize, Ordering}},
@@ -82,6 +83,7 @@ fn index_of(code: &str) -> Option<usize> {
 }
 
 /// Windows' display language (a LANGID) mapped to the nearest catalog; Portuguese when we have none.
+#[cfg(windows)]
 pub fn index_of_langid(langid: u16) -> usize {
     match langid & 0x3ff {
         0x09 => 1, // English
@@ -93,15 +95,24 @@ pub fn index_of_langid(langid: u16) -> usize {
     }
 }
 
-/// The language to use for the saved `appLanguage`: an explicit choice wins; empty means the
-/// Windows display language.
+/// Prefer a saved language over the desktop's locale.
+#[cfg(windows)]
 pub fn resolve(saved: &str) -> usize {
     index_of(saved).unwrap_or_else(|| index_of_langid(cm_platform::system_ui_language_id()))
+}
+
+#[cfg(target_os = "linux")]
+pub fn resolve(saved: &str) -> usize {
+    if let Some(i) = index_of(saved) { return i; }
+    let locale = ["LC_ALL", "LC_MESSAGES", "LANG"].into_iter()
+        .filter_map(|key| std::env::var(key).ok()).find(|s| !s.is_empty()).unwrap_or_default();
+    index_of(locale.split(['.', '@']).next().unwrap_or("")).unwrap_or(1)
 }
 
 /// Picks the language from the saved `appLanguage` (startup, and when the picker changes).
 pub fn set_language(saved: &str) {
     CURRENT.store(resolve(saved), Ordering::Relaxed);
+    #[cfg(windows)]
     apply_tray_labels();
 }
 
@@ -111,6 +122,7 @@ pub fn current() -> usize { CURRENT.load(Ordering::Relaxed) }
 pub fn code() -> &'static str { LANGUAGES[current()].0 }
 
 /// The tray menu is drawn by Windows from its own thread: it gets its four texts here.
+#[cfg(windows)]
 pub fn apply_tray_labels() {
     cm_platform::shell_win::set_tray_labels([t("Abrir").into(), t("Menu da sessão").into(), t("Encerrar sessão").into(), t("Sair").into()]);
 }
@@ -179,13 +191,14 @@ pub fn tn(src: &str, n: u64) -> String {
 
 /// A value shown in a row or a menu (a choice, a screen's name…): translated when it has an entry,
 /// and a screen turned off keeps its name with the note translated.
+#[cfg(windows)]
 pub fn shown(text: &str) -> Cow<'_, str> {
     if let Some(name) = text.strip_suffix(crate::hardware::INACTIVE_NOTE) { return Cow::Owned(format!("{name}{}", t(crate::hardware::INACTIVE_NOTE))); }
     if let Some(name) = text.strip_suffix(crate::hardware::OFF_NOTE) { return Cow::Owned(format!("{name}{}", t(crate::hardware::OFF_NOTE))); }
     Cow::Borrowed(t(text))
 }
 
-#[cfg(test)]
+#[cfg(all(test, windows))]
 mod tests {
     use super::*;
     use std::collections::{BTreeMap, BTreeSet};
@@ -195,7 +208,15 @@ mod tests {
 
     fn files() -> Vec<std::path::PathBuf> {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-        let mut v: Vec<_> = std::fs::read_dir(dir).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "rs")).collect();
+        let mut v = Vec::new();
+        let mut dirs = vec![dir];
+        while let Some(folder) = dirs.pop() {
+            for entry in std::fs::read_dir(folder).unwrap() {
+                let entry = entry.unwrap();
+                if entry.file_type().unwrap().is_dir() { dirs.push(entry.path()); }
+                else if entry.path().extension().is_some_and(|x| x == "rs") { v.push(entry.path()); }
+            }
+        }
         v.sort();
         v
     }

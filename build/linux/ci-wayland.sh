@@ -51,7 +51,7 @@ def topology():
     outputs = json.loads(run("kscreen-doctor", "-j", timeout=4).stdout)["outputs"]
     active = {}
     for out in outputs:
-        if not out["connected"] or not out.get("enabled", out["priority"] > 0):
+        if not out["connected"] or not out.get("enabled", True):
             continue
         modes = {str(mode["id"]): mode for mode in out["modes"]}
         mode = modes[str(out["currentModeId"])]
@@ -60,6 +60,11 @@ def topology():
             size=mode["size"], millihz=round(mode["refreshRate"] * 1000),
             scale=out["scale"], rotation=out["rotation"],
         )
+    # Fresh KWin layouts can rank outputs from 0. The doctor writes ranks from
+    # 1. Check the same primary and ordering across both representations.
+    if sorted(out["priority"] for out in active.values()) == list(range(len(active))):
+        for out in active.values():
+            out["priority"] += 1
     return active
 
 

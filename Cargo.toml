@@ -25,6 +25,7 @@ windows = { version = "0.62", features = ["Win32_Security", "Win32_Security_Auth
 cm-core = { path = "crates/cm-core" }
 cm-ui = { path = "crates/cm-ui" }
 cm-platform = { path = "crates/cm-platform" }
+cm-linux = { path = "crates/cm-linux" }
 
 [profile.dev]
 opt-level = 1

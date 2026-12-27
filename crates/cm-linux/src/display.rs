@@ -1,0 +1,394 @@
+//! Plasma 6 (KScreen on Wayland) and native X11. Persist only the original layout,
+//! never a shell command. Mode IDs are local to the compositor and may change between
+//! boots, so recovery looks up the saved dimensions and exact refresh rate again.
+
+use std::{env, thread, time::Duration};
+
+use serde::{Deserialize, Serialize};
+
+mod kscreen;
+mod xrandr;
+
+type Run<'a> = dyn FnMut(&str, &[String]) -> Result<String, String> + 'a;
+
+#[derive(Clone, Debug)]
+pub struct Output {
+    pub id: String,
+    pub label: String,
+    pub active: bool,
+    pub primary: bool,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+enum Backend {
+    KScreen,
+    Xrandr,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Layout {
+    backend: Backend,
+    heads: Vec<Head>,
+    // X11 may have a larger virtual screen than the occupied rectangles.
+    framebuffer: Option<(u32, u32)>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct Head {
+    name: String,
+    active: bool,
+    priority: u32,
+    x: i32,
+    y: i32,
+    rotation: Rotation,
+    scale: f64,
+    // Active mode, or a candidate for activation on an inactive connector.
+    mode: Option<Mode>,
+    // Only the live probe may supply capabilities or command arguments.
+    #[serde(skip)]
+    modes: Vec<Mode>,
+    #[serde(skip)]
+    can_toggle: bool,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+enum Rotation {
+    Normal,
+    Left,
+    Inverted,
+    Right,
+}
+
+impl Rotation {
+    fn arg(self) -> &'static str {
+        match self {
+            Self::Normal => "normal",
+            Self::Left => "left",
+            Self::Inverted => "inverted",
+            Self::Right => "right",
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct Mode {
+    id: String,
+    width: u32,
+    height: u32,
+    millihz: u32,
+}
+
+impl Mode {
+    fn new(id: String, width: u32, height: u32, hz: f64) -> Result<Self, String> {
+        // Xvfb and some virtual monitors report a zero refresh rate.
+        if !(1..=65535).contains(&width) || !(1..=65535).contains(&height)
+            || !(0.0..=10000.0).contains(&hz) || !valid_name(&id) {
+            return Err("Invalid display mode".into());
+        }
+        Ok(Self { id, width, height, millihz: (hz * 1000.).round() as u32 })
+    }
+
+    fn same_as(&self, other: &Self) -> bool {
+        (self.width, self.height, self.millihz) == (other.width, other.height, other.millihz)
+    }
+}
+
+// In particular, neither flags nor dots separating kscreen-doctor operations are allowed.
+fn valid_name(value: &str) -> bool {
+    !value.is_empty() && value.len() <= 128 && !value.starts_with('-')
+        && value.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_:".contains(&b))
+}
+
+impl Head {
+    fn matches(&self, other: &Self) -> bool {
+        self.active == other.active && (!self.active || (
+            self.priority == other.priority && self.x == other.x && self.y == other.y
+                && self.rotation == other.rotation && (self.scale - other.scale).abs() < 0.0001
+                && self.mode.as_ref().zip(other.mode.as_ref()).is_some_and(|(a,b)| a.same_as(b))
+        ))
+    }
+
+    fn resolve<'a>(&self, live: &'a Self) -> Result<&'a Mode, String> {
+        let wanted = self.mode.as_ref().ok_or_else(|| format!("No mode for {}", self.name))?;
+        let mut candidates = live.modes.iter().filter(|m| m.same_as(wanted));
+        if let Some(mode) = candidates.clone().find(|m| m.id == wanted.id) {
+            return Ok(mode);
+        }
+        if let (Some(mode), None) = (candidates.next(), candidates.next()) {
+            return Ok(mode);
+        }
+        Err(format!("Saved mode is missing or ambiguous on {}", self.name))
+    }
+
+    fn size(&self) -> (i32, i32) {
+        let Some(mode) = &self.mode else { return (0, 0) };
+        let (w, h) = match self.rotation {
+            Rotation::Left | Rotation::Right => (mode.height, mode.width),
+            _ => (mode.width, mode.height),
+        };
+        ((w as f64 / self.scale).ceil() as i32, (h as f64 / self.scale).ceil() as i32)
+    }
+}
+
+impl Backend {
+    fn detect(session: &str, desktop: &str, wayland: bool, x11: bool) -> Result<Self, String> {
+        // DISPLAY is normally set on Wayland too. Never address Xwayland as real outputs.
+        if session.eq_ignore_ascii_case("wayland") || wayland {
+            if wayland && desktop.split(':').any(|d| d.eq_ignore_ascii_case("kde") || d.eq_ignore_ascii_case("plasma")) {
+                return Ok(Self::KScreen);
+            }
+        } else if x11 && (session.is_empty() || session.eq_ignore_ascii_case("x11")) {
+            return Ok(Self::Xrandr);
+        }
+        Err("Display switching requires Plasma Wayland or a native X11 session".into())
+    }
+
+    fn current() -> Result<Self, String> {
+        let set = |key| env::var_os(key).is_some_and(|s| !s.is_empty());
+        Self::detect(
+            &env::var("XDG_SESSION_TYPE").unwrap_or_default(),
+            &env::var("XDG_CURRENT_DESKTOP").unwrap_or_default(),
+            set("WAYLAND_DISPLAY") || set("WAYLAND_SOCKET"),
+            set("DISPLAY"),
+        )
+    }
+
+    fn read(self, run: &mut Run<'_>) -> Result<Layout, String> {
+        let layout = match self {
+            Self::KScreen => kscreen::parse(&run("kscreen-doctor", &["-j".into()])?)?,
+            Self::Xrandr => xrandr::parse(&run("xrandr", &["--query".into(), "--verbose".into()])?)?,
+        };
+        layout.validate()?;
+        Ok(layout)
+    }
+}
+
+pub fn snapshot() -> Result<Layout, String> {
+    Backend::current()?.read(&mut super::command::run)
+}
+
+impl Layout {
+    pub fn outputs(&self) -> Vec<Output> {
+        self.heads.iter().map(|h| {
+            let mut label = h.name.clone();
+            if let Some(m) = &h.mode {
+                label.push_str(&format!(" · {}×{}", m.width, m.height));
+                if m.millihz != 0 {
+                    let hz = format!("{:.3}", m.millihz as f64 / 1000.);
+                    label.push_str(&format!(" · {} Hz", hz.trim_end_matches('0').trim_end_matches('.')));
+                }
+            }
+            Output { id: h.name.clone(), label, active: h.active, primary: h.active && h.priority == 1 }
+        }).collect()
+    }
+
+    pub fn backend(&self) -> &'static str {
+        match self.backend {
+            Backend::KScreen => "kscreen-doctor",
+            Backend::Xrandr => "xrandr",
+        }
+    }
+
+    pub fn apply(&self, target: &str, exclusive: bool) -> Result<(), String> {
+        self.apply_with_preflight(target, exclusive, || Ok(()))
+    }
+
+    /// Persist recovery state only after validating the live desktop and preparing
+    /// the first command. The callback runs once even for a two-stage handover,
+    /// and never for a no-op. Its failure prevents any display mutation.
+    pub fn apply_with_preflight(
+        &self,
+        target: &str,
+        exclusive: bool,
+        before_change: impl FnOnce() -> Result<(), String>,
+    ) -> Result<(), String> {
+        if Backend::current()? != self.backend { return Err("Display backend changed".into()); }
+        self.apply_with(target, exclusive, before_change, &mut super::command::run)
+    }
+
+    fn apply_with(
+        &self,
+        target: &str,
+        exclusive: bool,
+        before_change: impl FnOnce() -> Result<(), String>,
+        run: &mut Run<'_>,
+    ) -> Result<(), String> {
+        self.validate()?;
+        if self.head(target).is_none() { return Err("Unknown game display".into()); }
+        let live = self.backend.read(run)?;
+        if !self.matches(&live) { return Err("Display layout changed before launch".into()); }
+        let desired = live.for_game(target, exclusive)?;
+        live.transition_after(&desired, before_change, run)
+    }
+
+    /// Re-read the current compositor before using a possibly old journal. A failure
+    /// leaves the original snapshot available to retry after reconnecting the displays.
+    pub fn restore(&self) -> Result<(), String> {
+        self.validate()?;
+        if Backend::current()? != self.backend { return Err("Display backend changed".into()); }
+        let mut run = super::command::run;
+        self.backend.read(&mut run)?.transition(self, &mut run)
+    }
+
+    fn head(&self, name: &str) -> Option<&Head> {
+        self.heads.iter().find(|h| h.name == name)
+    }
+
+    fn active(&self) -> impl Iterator<Item = &Head> {
+        self.heads.iter().filter(|h| h.active)
+    }
+
+    fn validate(&self) -> Result<(), String> {
+        if self.heads.is_empty() || self.heads.len() > 100 || self.active().next().is_none() {
+            return Err("No safe active display layout".into());
+        }
+        let mut priorities = Vec::new();
+        for (i, h) in self.heads.iter().enumerate() {
+            if !valid_name(&h.name) || h.name == "activeOutput" || h.name.starts_with("XWAYLAND")
+                || h.name.starts_with("0x") || h.name.bytes().all(|b| b.is_ascii_digit()) || h.priority > 100
+                || h.mode.as_ref().is_some_and(|m| !(1..=65535).contains(&m.width) || !(1..=65535).contains(&m.height))
+                || self.heads[..i].iter().any(|other| other.name == h.name)
+                || !(0.25..=8.0).contains(&h.scale)
+                || !(0..=65535).contains(&h.x) || !(0..=65535).contains(&h.y) {
+                return Err("Invalid or unsupported output metadata".into());
+            }
+            if !h.active { continue; }
+            if let Some((width, height)) = self.framebuffer {
+                let (w, rows) = h.size();
+                if h.scale != 1. || h.x + w > width as i32 || h.y + rows > height as i32 {
+                    return Err("Invalid RandR geometry".into());
+                }
+            }
+            if h.mode.is_none() || self.heads[..i].iter().any(|o| o.active && (o.x, o.y) == (h.x, h.y)) {
+                return Err("Mirrored outputs or unknown active mode".into());
+            }
+            priorities.push(h.priority);
+        }
+        priorities.sort_unstable();
+        match (self.backend, self.framebuffer) {
+            (Backend::KScreen, None) if priorities.iter().copied().eq(1..=priorities.len() as u32) => Ok(()),
+            (Backend::Xrandr, Some((1..=65535, 1..=65535))) if priorities.iter().sum::<u32>() <= 1 => Ok(()),
+            _ => Err("Invalid display priorities or framebuffer".into()),
+        }
+    }
+
+    fn matches(&self, live: &Self) -> bool {
+        self.backend == live.backend && self.framebuffer == live.framebuffer
+            && self.active().count() == live.active().count()
+            && self.active().all(|h| live.head(&h.name).is_some_and(|o| h.matches(o)))
+    }
+
+    // Add the connector next to the rightmost output, without moving the existing
+    // desktop. This also stages a handover when the two active sets are disjoint.
+    fn extend(&mut self, name: &str, requested: Option<&Head>) -> Result<(), String> {
+        let (x, y) = self.active().map(|h| (h.x + h.size().0, h.y)).max()
+            .ok_or("No active display")?;
+        let priority = if self.backend == Backend::KScreen { self.active().count() as u32 + 1 } else { 0 };
+        let h = self.heads.iter_mut().find(|o| o.name == name).ok_or("Display disconnected")?;
+        if !h.can_toggle { return Err("Output cannot be enabled safely".into()); }
+        if let Some(saved) = requested {
+            h.mode = Some(saved.resolve(h)?.clone());
+            h.rotation = saved.rotation;
+            h.scale = saved.scale;
+        }
+        if h.mode.is_none() { return Err("No preferred display mode".into()); }
+        h.active = true;
+        h.x = x;
+        h.y = y;
+        h.priority = priority;
+        if let Some((w, height)) = &mut self.framebuffer {
+            let (width, rows) = h.size();
+            *w = (*w).max((x + width) as u32);
+            *height = (*height).max((y + rows) as u32);
+        }
+        self.validate()
+    }
+
+    fn for_game(&self, target: &str, exclusive: bool) -> Result<Self, String> {
+        let mut desired = self.clone();
+        if !self.head(target).ok_or("Game display is not connected")?.active {
+            desired.extend(target, None)?;
+        }
+        let old_priority = desired.head(target).ok_or("Unknown output")?.priority;
+        let mut framebuffer = None;
+        for h in desired.heads.iter_mut().filter(|h| h.active) {
+            if h.name == target {
+                h.priority = 1;
+                if exclusive {
+                    h.x = 0;
+                    h.y = 0;
+                    let (w, height) = h.size();
+                    framebuffer = Some((w as u32, height as u32));
+                }
+            } else if exclusive {
+                h.active = false;
+                h.priority = 0;
+            } else if self.backend == Backend::Xrandr {
+                h.priority = 0;
+            } else if h.priority < old_priority {
+                h.priority += 1;
+            }
+        }
+        if exclusive && self.backend == Backend::Xrandr { desired.framebuffer = framebuffer; }
+        desired.validate()?;
+        Ok(desired)
+    }
+
+    fn args(&self, desired: &Self) -> Result<Vec<String>, String> {
+        // Never turn off an unknown display that was plugged in during play.
+        for h in self.active() {
+            let to = desired.head(&h.name).ok_or("A new active output appeared")?;
+            if !to.active && !h.can_toggle { return Err("Output cannot be disabled".into()); }
+        }
+        for h in desired.active() {
+            let live = self.head(&h.name).ok_or_else(|| format!("Reconnect {}", h.name))?;
+            if !live.active && !live.can_toggle { return Err("Cannot reactivate display".into()); }
+            h.resolve(live)?;
+        }
+        match self.backend {
+            Backend::KScreen => kscreen::args(self, desired),
+            Backend::Xrandr => xrandr::args(self, desired),
+        }
+    }
+
+    fn transition(&self, desired: &Self, run: &mut Run<'_>) -> Result<(), String> {
+        self.transition_after(desired, || Ok(()), run)
+    }
+
+    fn transition_after(
+        &self,
+        desired: &Self,
+        before_change: impl FnOnce() -> Result<(), String>,
+        run: &mut Run<'_>,
+    ) -> Result<(), String> {
+        if self.matches(desired) { return Ok(()); }
+        let args = self.args(desired)?;
+        if self.active().any(|h| desired.head(&h.name).is_some_and(|d| d.active)) {
+            before_change()?;
+            return self.execute(args, desired, run).map(|_| ());
+        }
+        // Enabling a previously inactive TV can fail for lack of bandwidth or a
+        // sleeping connector. Require a verified active output before disabling the old one.
+        let target = desired.active().next().ok_or("No target output")?;
+        let mut both = self.clone();
+        both.extend(&target.name, Some(target))?;
+        let staged_args = self.args(&both)?;
+        before_change()?;
+        let staged = self.execute(staged_args, &both, run)?;
+        staged.execute(staged.args(desired)?, desired, run).map(|_| ())
+    }
+
+    fn execute(&self, args: Vec<String>, desired: &Self, run: &mut Run<'_>) -> Result<Self, String> {
+        run(self.backend(), &args)?;
+        // A zero exit status does not mean the compositor accepted every change.
+        for attempt in 0..6 {
+            if attempt > 0 { thread::sleep(Duration::from_millis(180)); }
+            let actual = self.backend.read(run)?;
+            if desired.matches(&actual) { return Ok(actual); }
+        }
+        Err("The display server did not confirm the requested layout".into())
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,427 @@
+//! Console Mode on Linux. The desktop worker owns the session and its recovery
+//! record. Closing the GPUI window asks it to stop, then waits for its result.
+
+mod view;
+
+use std::{sync::mpsc::Sender, time::{Duration, Instant}};
+
+use futures::StreamExt;
+use gpui::{
+    AnyWindowHandle, App, Bounds, Context, FocusHandle, KeyDownEvent, TitlebarOptions,
+    Window, WindowBounds, WindowDecorations, WindowOptions, prelude::*, px, size,
+};
+
+use super::{Card, Choice, Command, Event, Model, Settings, input::{self, Input, Key}};
+use crate::i18n::t;
+
+const APP_ID: &str = "io.github.lippdev.ConsoleMode";
+const CONFIRM_SECONDS: u64 = cm_linux::session::CONFIRM_TIMEOUT.as_secs();
+
+pub fn run(fullscreen: bool, quit_after: Option<u64>) {
+    let (playing, mut inputs) = input::spawn();
+    gpui_platform::application().run(move |cx: &mut App| {
+        cm_ui::init(cx);
+        cm_ui::set_theme(2);
+        cx.set_app_identity(APP_ID, "Console Mode");
+        let display = cx.primary_display();
+        let width = display.as_ref().map(|d| {
+            let area = d.bounds().size;
+            (area.width * 0.8).min(area.height * 0.8 * 16. / 9.)
+        }).unwrap_or(px(1280.));
+        let bounds = Bounds::centered(display.as_ref().map(|d| d.id()), size(width, width * 9. / 16.), cx);
+        let options = WindowOptions {
+            window_bounds: Some(if fullscreen { WindowBounds::Fullscreen(bounds) } else { WindowBounds::Windowed(bounds) }),
+            window_min_size: Some(size(px(640.), px(360.))),
+            window_decorations: Some(WindowDecorations::Server),
+            titlebar: Some(TitlebarOptions { title: Some("Console Mode".into()), ..Default::default() }),
+            app_id: Some(APP_ID.into()),
+            ..Default::default()
+        };
+        let window = cx.open_window(options, |window, cx| {
+            let panel = cx.new(|cx| Panel::new(window.window_handle(), playing, cx));
+            panel.read(cx).focus.clone().focus(window, cx);
+            let weak = panel.downgrade();
+            window.on_window_should_close(cx, move |_, cx| {
+                // We quit explicitly, after any outstanding desktop work completes.
+                weak.update(cx, |panel, cx| panel.request_quit(cx)).is_err()
+            });
+            panel
+        }).expect("Não foi possível abrir a janela do Console Mode");
+        cx.activate(true);
+        cx.spawn(async move |cx| {
+            while let Some(input) = inputs.next().await {
+                if window.update(cx, |panel, window, cx| match input {
+                    Input::Connected { name, playstation } => {
+                        panel.controller = Some(name);
+                        panel.playstation = playstation;
+                        cx.notify();
+                    }
+                    Input::Disconnected => {
+                        panel.controller = None;
+                        panel.playstation = false;
+                        cx.notify();
+                    }
+                    Input::Press(key) if accepts_pad(key, window.is_window_active(), panel.phase) => {
+                        panel.press(key, window, cx);
+                    }
+                    _ => {}
+                }).is_err() { break; }
+            }
+        }).detach();
+        if let Some(seconds) = quit_after {
+            cx.spawn(async move |cx| {
+                cx.background_executor().timer(Duration::from_secs(seconds)).await;
+                let _ = window.update(cx, |panel, _, cx| panel.request_quit(cx));
+            }).detach();
+        }
+    });
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Phase {
+    Loading,
+    Ready,
+    Saving,
+    Starting,
+    Confirm(Instant),
+    Running,
+    Restoring,
+}
+
+fn accepts_pad(key: Key, focused: bool, phase: Phase) -> bool {
+    match key {
+        Key::ExitSession => phase == Phase::Running,
+        _ => focused && phase != Phase::Running,
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Row { Display, Exclusive, Sound, Scan, Save }
+
+const ROWS: [Row; 5] = [Row::Display, Row::Exclusive, Row::Sound, Row::Scan, Row::Save];
+
+impl Row {
+    fn step(self, forward: bool) -> Self {
+        let i = ROWS.iter().position(|r| *r == self).unwrap_or_default();
+        ROWS[(i + if forward { 1 } else { ROWS.len() - 1 }) % ROWS.len()]
+    }
+}
+
+// Empty means leave that part of the desktop untouched. If a saved device is
+// missing, the first action clears it rather than choosing some unrelated one.
+fn cycle(current: &str, entries: &[Choice], forward: bool) -> String {
+    let i = if current.is_empty() {
+        0
+    } else if let Some(index) = entries.iter().position(|item| item.id == current) {
+        index + 1
+    } else {
+        return String::new();
+    };
+    let next = (i + if forward { 1 } else { entries.len() }) % (entries.len() + 1);
+    if next == 0 { String::new() } else { entries[next - 1].id.clone() }
+}
+
+struct Panel {
+    focus: FocusHandle,
+    window: AnyWindowHandle,
+    model: Option<Model>,
+    // Hero selection zero is always Welcome. Cards start at one.
+    selected: usize,
+    previous: usize,
+    transition: usize,
+    wheel: f32,
+    draft: Option<Settings>,
+    row: Row,
+    phase: Phase,
+    commands: Option<Sender<Command>>,
+    playing: input::Playing,
+    controller: Option<String>,
+    playstation: bool,
+    notice: Option<String>,
+    quitting: bool,
+    first_paint: bool,
+}
+
+impl Panel {
+    fn new(window: AnyWindowHandle, playing: input::Playing, cx: &mut Context<Self>) -> Self {
+        let mut panel = Self {
+            focus: cx.focus_handle(), window, model: None, selected: 0, previous: 0, transition: 0, wheel: 0.,
+            draft: None, row: Row::Display, phase: Phase::Loading, commands: None,
+            playing, controller: None, playstation: false, notice: None, quitting: false, first_paint: true,
+        };
+        panel.refresh(cx);
+        panel
+    }
+
+    fn refresh(&mut self, cx: &mut Context<Self>) {
+        self.phase = Phase::Loading;
+        cx.spawn(async move |this, cx| {
+            let model = cx.background_executor().spawn(async { super::load() }).await;
+            let _ = this.update(cx, |panel, cx| {
+                eprintln!("Linux: library ready");
+                // A refresh must not silently change the selected game or any unsaved choices.
+                panel.selected = panel.card(panel.selected)
+                    .and_then(|c| model.cards.iter().position(|new| new.target == c.target))
+                    .map_or(0, |i| i + 1);
+                panel.previous = panel.selected;
+                panel.notice = model.warning.clone();
+                panel.model = Some(model);
+                panel.phase = Phase::Ready;
+                if panel.quitting { cx.quit(); }
+                cx.notify();
+            });
+        }).detach();
+        cx.notify();
+    }
+
+    fn card(&self, selected: usize) -> Option<&Card> {
+        self.model.as_ref()?.cards.get(selected.checked_sub(1)?)
+    }
+
+    fn select(&mut self, selected: usize, cx: &mut Context<Self>) {
+        if self.phase != Phase::Ready || self.draft.is_some() { return; }
+        if selected == self.selected || (selected != 0 && self.card(selected).is_none()) { return; }
+        self.previous = self.selected;
+        self.selected = selected;
+        self.transition += 1;
+        self.notice = None;
+        let transition = self.transition;
+        // Remove the old image after the fade so it isn't decoded again on
+        // returning from Settings or retained throughout a gaming session.
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_millis(cm_ui::motion::BACKDROP)).await;
+            let _ = this.update(cx, |panel, cx| {
+                if panel.transition == transition {
+                    panel.previous = panel.selected;
+                    cx.notify();
+                }
+            });
+        }).detach();
+        cx.notify();
+    }
+
+    fn edit(&mut self, on: bool, cx: &mut Context<Self>) {
+        if self.phase != Phase::Ready { return; }
+        self.draft = self.model.as_ref().filter(|_| on).map(|m| m.settings.clone());
+        self.row = Row::Display;
+        self.notice = None;
+        cx.notify();
+    }
+
+    fn change(&mut self, row: Row, forward: bool, cx: &mut Context<Self>) {
+        let (Some(model), Some(settings)) = (&self.model, &mut self.draft) else { return };
+        self.row = row;
+        self.notice = None;
+        match row {
+            Row::Display => {
+                settings.display = cycle(&settings.display, &model.screens, forward);
+                // Turning off other displays is always an explicit action for this target.
+                settings.exclusive = false;
+            }
+            Row::Exclusive => {
+                if !settings.display.is_empty() && model.screens.iter().any(|d| d.id == settings.display) {
+                    settings.exclusive = !settings.exclusive;
+                } else {
+                    settings.exclusive = false;
+                    self.notice = Some(t("Escolha a tela de jogo em Sessão antes de jogar").into());
+                }
+            }
+            Row::Sound => settings.sink = cycle(&settings.sink, &model.sinks, forward),
+            Row::Scan => self.refresh(cx),
+            Row::Save => self.save(cx),
+        }
+        cx.notify();
+    }
+
+    fn save(&mut self, cx: &mut Context<Self>) {
+        let Some(settings) = self.draft.clone() else { return };
+        self.phase = Phase::Saving;
+        cx.spawn(async move |this, cx| {
+            let result = cx.background_executor().spawn(async move { super::save(&settings) }).await;
+            let _ = this.update(cx, |panel, cx| {
+                panel.phase = Phase::Ready;
+                match result {
+                    Ok(()) => {
+                        if let (Some(m), Some(settings)) = (&mut panel.model, panel.draft.take()) {
+                            m.settings = settings;
+                        }
+                        panel.notice = Some(t("Tudo pronto").into());
+                        if panel.quitting { cx.quit(); }
+                    }
+                    Err(e) => { panel.notice = Some(e); panel.quitting = false; }
+                }
+                cx.notify();
+            });
+        }).detach();
+    }
+
+    fn launch(&mut self, cx: &mut Context<Self>) {
+        let (Some(m), Some(card)) = (&self.model, self.card(self.selected)) else { return };
+        let mut session = match super::start(m.settings.clone(), card.target.clone()) {
+            Ok(session) => session,
+            Err(e) => { self.notice = Some(e); return; }
+        };
+        self.commands = Some(session.commands);
+        self.phase = Phase::Starting;
+        let window = self.window;
+        cx.spawn(async move |this, cx| {
+            while let Some(event) = session.events.next().await {
+                let done = matches!(event, Event::Finished(_));
+                let reveal = done || matches!(event, Event::Confirm);
+                let running = matches!(event, Event::Running);
+                let Ok(phase) = this.update(cx, |panel, cx| {
+                    panel.handle_event(event, cx);
+                    panel.phase
+                }) else { return };
+                if running && phase == Phase::Running {
+                    let _ = cx.update_window(window, |_, window, _| window.minimize_window());
+                } else if reveal && phase != Phase::Restoring {
+                    let _ = cx.update_window(window, |_, window, _| window.activate_window());
+                }
+                if done { return; }
+            }
+            // The worker disappeared without acknowledging recovery.
+            let _ = this.update(cx, |panel, cx| {
+                panel.handle_event(Event::Finished(Err(t("Reabra o Console Mode para concluir a restauração da sessão").into())), cx);
+            });
+            let _ = cx.update_window(window, |_, window, _| window.activate_window());
+        }).detach();
+        cx.notify();
+    }
+
+    fn handle_event(&mut self, event: Event, cx: &mut Context<Self>) {
+        match event {
+            Event::Finished(result) => {
+                self.commands = None;
+                self.playing.set(false);
+                self.phase = Phase::Ready;
+                match result {
+                    Ok(()) => {
+                        self.notice = Some(t("Sessão encerrada").into());
+                        if self.quitting { cx.quit(); }
+                    }
+                    Err(e) => { self.quitting = false; self.notice = Some(e); }
+                }
+            }
+            // A close or Cancel can be queued before the worker finishes probing.
+            _ if self.phase == Phase::Restoring => return,
+            Event::Confirm => {
+                let since = Instant::now();
+                self.phase = Phase::Confirm(since);
+                cx.spawn(async move |this, cx| {
+                    for _ in 0..CONFIRM_SECONDS {
+                        cx.background_executor().timer(Duration::from_secs(1)).await;
+                        if !this.update(cx, |panel, cx| {
+                            if panel.phase != Phase::Confirm(since) { return false; }
+                            cx.notify();
+                            true
+                        }).unwrap_or(false) { return; }
+                    }
+                }).detach();
+            }
+            Event::Running => {
+                self.playing.set(true);
+                self.phase = Phase::Running;
+            }
+            Event::Restoring => self.phase = Phase::Restoring,
+        }
+        cx.notify();
+    }
+
+    fn stop(&mut self, cx: &mut Context<Self>) {
+        if self.phase == Phase::Restoring { return; }
+        if let Some(tx) = &self.commands {
+            self.phase = Phase::Restoring;
+            let _ = tx.send(Command::Stop);
+            cx.notify();
+        }
+    }
+
+    fn request_quit(&mut self, cx: &mut Context<Self>) {
+        self.quitting = true;
+        if self.phase == Phase::Ready { cx.quit(); } else { self.stop(cx); }
+    }
+
+    fn keyboard(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if event.keystroke.modifiers.control && event.keystroke.key == "q" {
+            return self.request_quit(cx);
+        }
+        let key = match event.keystroke.key.as_str() {
+            "left" => Key::Left, "right" => Key::Right, "up" => Key::Up, "down" => Key::Down,
+            "enter" | "space" => Key::Accept,
+            "escape" | "backspace" => Key::Back,
+            "tab" | "pageup" | "pagedown" => Key::Tab,
+            "f5" => Key::Refresh, "f11" => Key::Fullscreen,
+            _ => return,
+        };
+        // Holding Enter while the display switches must never confirm it.
+        if event.is_held && !matches!(key, Key::Left | Key::Right | Key::Up | Key::Down) { return; }
+        self.press(key, window, cx);
+    }
+
+    fn press(&mut self, key: Key, window: &mut Window, cx: &mut Context<Self>) {
+        if key == Key::Fullscreen { return window.toggle_fullscreen(); }
+        match self.phase {
+            Phase::Loading | Phase::Saving | Phase::Restoring => return,
+            Phase::Starting | Phase::Running | Phase::Confirm(_) => {
+                if matches!(key, Key::Back | Key::ExitSession) { self.stop(cx); }
+                if let (Key::Accept, Phase::Confirm(since)) = (key, self.phase) {
+                    if since.elapsed().as_secs() < CONFIRM_SECONDS {
+                        self.phase = Phase::Starting;
+                        if let Some(tx) = &self.commands { let _ = tx.send(Command::Confirm); }
+                        cx.notify();
+                    }
+                }
+                return;
+            }
+            Phase::Ready => {}
+        }
+        self.notice = None;
+        match key {
+            Key::Tab => self.edit(self.draft.is_none(), cx),
+            Key::Refresh => self.refresh(cx),
+            Key::Back if self.draft.is_some() => self.edit(false, cx),
+            Key::Back if self.selected > 0 => self.select(0, cx),
+            Key::Back if window.is_fullscreen() => window.toggle_fullscreen(),
+            Key::Up | Key::Down if self.draft.is_some() => self.row = self.row.step(key == Key::Down),
+            Key::Left | Key::Right if self.draft.is_some() => {
+                if !matches!(self.row, Row::Save | Row::Scan) { self.change(self.row, key == Key::Right, cx); }
+            }
+            Key::Accept if self.draft.is_some() => self.change(self.row, true, cx),
+            Key::Left => self.select(self.selected.saturating_sub(1), cx),
+            Key::Right => self.select(self.selected + 1, cx),
+            Key::Accept if self.selected == 0 => self.edit(true, cx),
+            Key::Accept => self.launch(cx),
+            _ => {}
+        }
+        cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn device_choices_include_an_explicit_no_change_and_handle_disconnects() {
+        let devices = ["DP-1", "HDMI-A-1"].map(|id| Choice { id: id.into(), label: id.into() });
+        assert_eq!(cycle("", &devices, true), "DP-1");
+        assert_eq!(cycle("", &devices, false), "HDMI-A-1");
+        assert_eq!(cycle("HDMI-A-1", &devices, true), "");
+        assert_eq!(cycle("another TV", &devices, true), "");
+        assert_eq!(cycle("HDMI-A-1", &[], false), "");
+        assert_eq!(cycle("", &[], true), "");
+        assert_eq!(Row::Display.step(false), Row::Save);
+        assert_eq!(Row::Save.step(true), Row::Display);
+    }
+
+    #[test]
+    fn background_game_play_cannot_confirm_a_screen_or_launch_again() {
+        assert!(!accepts_pad(Key::Accept, false, Phase::Ready));
+        assert!(!accepts_pad(Key::Accept, false, Phase::Confirm(Instant::now())));
+        assert!(accepts_pad(Key::Accept, true, Phase::Confirm(Instant::now())));
+        assert!(!accepts_pad(Key::Back, true, Phase::Running));
+        assert!(!accepts_pad(Key::ExitSession, false, Phase::Starting));
+        assert!(accepts_pad(Key::ExitSession, false, Phase::Running));
+    }
+}

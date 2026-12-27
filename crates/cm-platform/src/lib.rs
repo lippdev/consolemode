@@ -1,5 +1,6 @@
-//! Platform services for Console Mode 2. Windows only for now (Linux comes later as its own module).
+//! Shared media and Steam services, plus the Windows backend. Linux devices live in cm-linux.
 
+#[cfg(windows)]
 pub mod live_thumbs;
 pub mod sharp;
 pub mod appinfo;
