@@ -334,11 +334,11 @@ mod tests {
     #[test]
     fn every_catalog_has_the_same_keys() {
         let en: BTreeSet<_> = load(1).keys().copied().collect();
-        for i in 2..6 {
+        for (i, &(code, _)) in LANGUAGES.iter().enumerate().skip(2) {
             let keys: BTreeSet<_> = load(i).keys().copied().collect();
             let missing: Vec<_> = en.difference(&keys).collect();
             let extra: Vec<_> = keys.difference(&en).collect();
-            assert!(missing.is_empty() && extra.is_empty(), "{}: missing {missing:?}, extra {extra:?}", LANGUAGES[i].0);
+            assert!(missing.is_empty() && extra.is_empty(), "{code}: missing {missing:?}, extra {extra:?}");
         }
     }
 
@@ -349,10 +349,10 @@ mod tests {
         let wanted: BTreeSet<String> = used.keys().cloned().collect();
         #[cfg(windows)]
         let wanted: BTreeSet<_> = wanted.into_iter().chain(table_texts()).collect();
-        for i in 1..6 {
+        for (i, &(code, _)) in LANGUAGES.iter().enumerate().skip(1) {
             let cat = load(i);
             let missing: Vec<_> = wanted.iter().filter(|k| !cat.contains_key(k.as_str())).collect();
-            assert!(missing.is_empty(), "{} lacks {} texts: {missing:#?}", LANGUAGES[i].0, missing.len());
+            assert!(missing.is_empty(), "{code} lacks {} texts: {missing:#?}", missing.len());
         }
     }
 
@@ -388,10 +388,10 @@ mod tests {
 
     #[test]
     fn placeholders_match_the_source() {
-        for i in 1..6 {
+        for (i, &(code, _)) in LANGUAGES.iter().enumerate().skip(1) {
             for (key, e) in load(i) {
                 for text in forms(&e) {
-                    assert_eq!(placeholders(key), placeholders(text), "{} · {key:?} → {text:?}", LANGUAGES[i].0);
+                    assert_eq!(placeholders(key), placeholders(text), "{code} · {key:?} → {text:?}");
                 }
             }
         }
@@ -399,11 +399,11 @@ mod tests {
 
     #[test]
     fn russian_has_three_plural_forms_and_the_others_one_or_two() {
-        for i in 1..6 {
+        for (i, &(code, _)) in LANGUAGES.iter().enumerate().skip(1) {
             for (key, e) in load(i) {
                 if let Entry::Forms(f) = e {
-                    let want = if LANGUAGES[i].0 == "ru-RU" { 3 } else { 2 };
-                    assert_eq!(f.len(), want, "{} · {key:?}", LANGUAGES[i].0);
+                    let want = if code == "ru-RU" { 3 } else { 2 };
+                    assert_eq!(f.len(), want, "{code} · {key:?}");
                     assert!(key.contains("{0}"), "{key:?}: only a count has forms");
                 }
             }
@@ -430,10 +430,10 @@ mod tests {
     #[test]
     fn no_translation_is_the_portuguese_source_left_as_is() {
         let mut left = Vec::new();
-        for i in 1..6 {
+        for (i, &(code, _)) in LANGUAGES.iter().enumerate().skip(1) {
             for (key, e) in load(i) {
-                if SAME_AS_SOURCE.iter().any(|(l, keys)| *l == LANGUAGES[i].0 && keys.contains(&key)) || is_symbolic(key) { continue; }
-                if forms(&e).iter().any(|text| *text == key) { left.push(format!("{} · {key}", LANGUAGES[i].0)); }
+                if SAME_AS_SOURCE.iter().any(|(l, keys)| *l == code && keys.contains(&key)) || is_symbolic(key) { continue; }
+                if forms(&e).contains(&key) { left.push(format!("{code} · {key}")); }
             }
         }
         left.sort();
@@ -465,10 +465,10 @@ mod tests {
     #[test]
     fn the_texts_render_in_every_language() {
         let _guard = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
-        for i in 0..6 {
+        for (i, &(code, _)) in LANGUAGES.iter().enumerate() {
             CURRENT.store(i, Ordering::Relaxed);
             assert!(!t("Jogar").is_empty() && !t("Sistema").is_empty());
-            assert!(tn("há {0} dias", 21).contains("21"), "{}", LANGUAGES[i].0);
+            assert!(tn("há {0} dias", 21).contains("21"), "{code}");
             #[cfg(windows)]
             assert!(shown("TV LG · desligada").starts_with("TV LG"));
         }

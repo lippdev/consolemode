@@ -242,11 +242,15 @@ os.execv(real, [real, *args])
 def drift_during_audio():
     # Simulate an HDMI negotiation moving the primary after confirmation but
     # before launch. All device calls other than the timing hook remain real.
+    # Load two explicit null sinks because PulseAudio's module-always-sink
+    # unloads auto_null as soon as any real sink exists.
+    desk = f"cm_displays_desk_{os.getpid()}"
     name = f"cm_displays_{os.getpid()}"
+    desk_module = run("pactl", "load-module", "module-null-sink", f"sink_name={desk}")
     module = run("pactl", "load-module", "module-null-sink", f"sink_name={name}")
     shim = tools / "pactl"
     try:
-        run("pactl", "set-default-sink", sink)
+        run("pactl", "set-default-sink", desk)
         fault_env.update(CM_REAL_PACTL=shutil.which("pactl"), CM_TEST_SINK=name)
         shim.write_text(f"#!{sys.executable}\n" + """
 import os, subprocess, sys
@@ -264,11 +268,15 @@ os.execv(real, [real, *args])
             finish(proc, code=1)
             # An unrelated failure also exits 1. Require the layout recheck.
             assert "Console Mode (Display)" in log.read_text(), "did not fail on display drift"
-        clean()
+        assert not primary(), "unexpected X11 primary"
+        assert not journal.exists(), "recovery journal still present"
+        assert run("pactl", "get-default-sink") == desk, "did not restore desktop audio sink"
         print("Display drift during HDMI audio negotiation blocked the game and restored sound")
     finally:
         shim.unlink(missing_ok=True)
         run("pactl", "unload-module", module)
+        run("pactl", "unload-module", desk_module)
+        wait_for(lambda: run("pactl", "get-default-sink") == sink, "original sink", 5)
 
 
 def untouched_layout():
