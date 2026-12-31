@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="67" height="20" viewBox="0 0 67 20">
+  <title>Ko-fi</title>
+  <rect width="67" height="20" fill="#173337"/>
+  <g shape-rendering="crispEdges">
+    <path fill="#63b9aa" d="M9 3h1v1h-1zM13 3h1v1h-1zM8 4h1v1h-1zM12 4h1v1h-1zM9 5h1v1h-1zM13 5h1v1h-1zM17 8h2v1h-2zM19 9h1v1h-1zM19 10h1v1h-1zM17 11h2v1h-2zM7 12h1v1h-1zM16 12h1v1h-1zM8 13h1v1h-1zM15 13h1v1h-1zM9 14h6v1h-6zM7 16h10v1h-10z"/>
+    <path fill="#f6fff9" d="M7 7h10v1h-10zM7 8h10v1h-10zM7 9h2v1h-2zM11 9h1v1h-1zM14 9h3v1h-3zM7 10h2v1h-2zM14 10h3v1h-3zM7 11h3v1h-3zM13 11h4v1h-4zM8 12h3v1h-3zM12 12h4v1h-4zM9 13h6v1h-6z"/>
+    <path fill="#ff6171" d="M9 9h2v1h-2zM12 9h2v1h-2zM9 10h5v1h-5zM10 11h3v1h-3zM11 12h1v1h-1z"/>
+    <path fill="#9df7d1" d="M19 4h1v1h-1zM18 5h3v1h-3zM19 6h1v1h-1zM6 15h12v1h-12z"/>
+  </g>
+  <text x="42" y="14" fill="#9df7d1" text-anchor="middle" font-family="Verdana, sans-serif" font-size="11" font-weight="bold">Ko-fi</text>
+</svg>

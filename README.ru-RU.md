@@ -4,11 +4,12 @@
 
 **Играйте на телевизоре. При выходе настройки рабочего стола восстановятся.** Превратите ПК с Windows в **игровую консоль** одним щелчком: фокус на телевизор, остальные экраны отключаются, звук переключается, и запускается ваш игровой интерфейс. Выйдите из игры, и рабочий стол вернётся сам.
 
-[**↓ Стабильная версия 1.7.1**](https://github.com/lippdev/consolemode/releases/tag/v1.7.1)　·　[**Попробовать бету 4**](https://github.com/lippdev/consolemode/releases/tag/v2.0.0-beta.4)　·　[Официальный сайт](https://filipemoreira.dev/console-mode)
+[**↓ Стабильная версия 1.7.1**](https://github.com/lippdev/consolemode/releases/tag/v1.7.1)　·　[**Попробовать бету 5**](https://github.com/lippdev/consolemode/releases/tag/v2.0.0-beta.5)　·　[Официальный сайт](https://filipemoreira.dev/console-mode)
 
 ![Windows 10 / 11](https://img.shields.io/badge/Windows-10%20%2F%2011-263745?style=flat-square)
 [![GitHub Stars](https://img.shields.io/github/stars/lippdev/consolemode?style=flat-square&color=62efbb&label=Stars)](https://github.com/lippdev/consolemode/stargazers)
 [![AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-263745?style=flat-square)](LICENSE)
+[![Поддержать проект на Ko-fi](assets/ko-fi-badge.svg)](https://ko-fi.com/lippdev)
 
 [![Console Mode 2.0 · Смотреть демо](assets/console-mode-2-preview.webp)](assets/console-mode-2.mp4?raw=true)
 
@@ -16,9 +17,11 @@
 
 ## Что нового в бета-версии для Windows
 
+В пятой бета-версии клавиша **F11** включает и выключает **полноэкранный режим без рамки**. Режим можно выбрать и в разделе **Система → Оформление**. Приложение запомнит ваш выбор. Добавлены японский, корейский, упрощённый и традиционный китайский, пошаговые подсказки и форма обратной связи.
+
 Закрепляйте недавние игры Steam на главном экране, переключайте окна крестовиной и выбирайте аудиовыход HDMI телевизора, даже если экран отключён в Windows.
 
-> Основной установщик заменит версию 1.7.1. Если вы уже используете альфа- или бета-версию, обновитесь из приложения, чтобы сохранить установку и настройки.
+> Основной установщик **заменит версию 1.7.1**. Обновить основную бета-версию 2.0 можно в приложении. Если у вас установлена отдельная предварительная версия вместе с 1.7.1, сохраните эту установку, чтобы пользоваться обеими версиями.
 
 ### Память в простое
 
@@ -84,6 +87,12 @@ Windows 10 или 11, а также [Steam](https://store.steampowered.com/) (Bi
 [Только GNU Affero General Public License v3.0](LICENSE) · [Сторонние компоненты](THIRD_PARTY_NOTICES.md) · [Политика подписи кода](docs/CODE_SIGNING.md)
 
 *Эта страница — перевод README на английском. Если что-то расходится, актуальна английская версия.*
+
+## Поддержать проект
+
+Console Mode — бесплатное приложение. Если с ним вам стало удобнее играть на телевизоре и вы хотите угостить меня кофе, загляните на [ko-fi.com/lippdev](https://ko-fi.com/lippdev). Ваша поддержка помогает мне оплачивать инструменты ИИ, которыми я пользуюсь при разработке приложения.
+
+[![QR-код для поддержки проекта на Ko-fi](assets/ko-fi-qr.svg)](https://ko-fi.com/lippdev)
 
 ## История звёзд
 

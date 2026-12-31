@@ -4,11 +4,12 @@
 
 **Jouez sur votre téléviseur et retrouvez votre bureau en quittant le jeu.** Transformez votre PC Windows en **console de jeu** en un clic : la TV passe au premier plan, les autres écrans s'éteignent, le son bascule et votre interface de jeu se lance. Quittez le jeu et votre bureau revient tout seul.
 
-[**↓ Stable 1.7.1**](https://github.com/lippdev/consolemode/releases/tag/v1.7.1)　·　[**Essayer la bêta 4**](https://github.com/lippdev/consolemode/releases/tag/v2.0.0-beta.4)　·　[Site officiel](https://filipemoreira.dev/console-mode)
+[**↓ Stable 1.7.1**](https://github.com/lippdev/consolemode/releases/tag/v1.7.1)　·　[**Essayer la bêta 5**](https://github.com/lippdev/consolemode/releases/tag/v2.0.0-beta.5)　·　[Site officiel](https://filipemoreira.dev/console-mode)
 
 ![Windows 10 / 11](https://img.shields.io/badge/Windows-10%20%2F%2011-263745?style=flat-square)
 [![GitHub Stars](https://img.shields.io/github/stars/lippdev/consolemode?style=flat-square&color=62efbb&label=Stars)](https://github.com/lippdev/consolemode/stargazers)
 [![AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-263745?style=flat-square)](LICENSE)
+[![Soutenir le projet sur Ko-fi](assets/ko-fi-badge.svg)](https://ko-fi.com/lippdev)
 
 [![Console Mode 2.0 · Voir la démo](assets/console-mode-2-preview.webp)](assets/console-mode-2.mp4?raw=true)
 
@@ -16,9 +17,11 @@
 
 ## Nouveautés de la bêta Windows
 
+Dans la bêta 5, appuyez sur **F11** pour activer ou quitter le **plein écran sans bordure**. Vous pouvez aussi choisir le mode dans **Système → Apparence**. L’application mémorise votre choix. Cette version ajoute le japonais, le coréen, le chinois simplifié et traditionnel, des visites guidées et un formulaire de retour.
+
 Épinglez vos jeux Steam récents à l’accueil, changez de fenêtre avec la croix directionnelle et choisissez la sortie audio HDMI du téléviseur même si son écran est désactivé dans Windows.
 
-> Le programme d’installation principal remplace la version 1.7.1. Si vous utilisez une alpha ou une bêta, lancez la mise à jour depuis l’application pour conserver votre installation et vos réglages.
+> Le programme d’installation principal **remplace la version 1.7.1**. Si vous utilisez la bêta principale de la 2.0, mettez-la à jour depuis l’application. Si vous avez installé une préversion en parallèle de la 1.7.1, gardez cette installation pour continuer à utiliser les deux versions.
 
 ### Mémoire au repos
 
@@ -84,6 +87,12 @@ Les nouveautés de chaque version sont dans le [CHANGELOG.en-US.md](CHANGELOG.en
 [GNU Affero General Public License v3.0 uniquement](LICENSE) · [Mentions des logiciels tiers](THIRD_PARTY_NOTICES.md) · [Politique de signature du code](docs/CODE_SIGNING.md)
 
 *Cette page est une traduction du README en anglais. En cas de différence, c'est la version anglaise qui fait foi.*
+
+## Soutenir le projet
+
+Console Mode est gratuit. Si l’application vous simplifie la vie pour jouer sur votre télé et que vous souhaitez m’offrir un café, rendez-vous sur [ko-fi.com/lippdev](https://ko-fi.com/lippdev). Votre soutien m’aide à financer les outils d’IA que j’utilise pour développer l’application.
+
+[![Code QR pour soutenir le projet sur Ko-fi](assets/ko-fi-qr.svg)](https://ko-fi.com/lippdev)
 
 ## Historique des étoiles
 

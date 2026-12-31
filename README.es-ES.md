@@ -4,11 +4,12 @@
 
 **Juega en la tele y recupera tu escritorio al salir.** Convierte tu PC con Windows en una **consola** con un clic: enfoca la TV, apaga las demás pantallas, cambia el audio y abre la interfaz de tus juegos. Al salir del juego, tu escritorio vuelve solo.
 
-[**↓ Estable 1.7.1**](https://github.com/lippdev/consolemode/releases/tag/v1.7.1)　·　[**Probar la beta 4**](https://github.com/lippdev/consolemode/releases/tag/v2.0.0-beta.4)　·　[Sitio web oficial](https://filipemoreira.dev/console-mode)
+[**↓ Estable 1.7.1**](https://github.com/lippdev/consolemode/releases/tag/v1.7.1)　·　[**Probar la beta 5**](https://github.com/lippdev/consolemode/releases/tag/v2.0.0-beta.5)　·　[Sitio web oficial](https://filipemoreira.dev/console-mode)
 
 ![Windows 10 / 11](https://img.shields.io/badge/Windows-10%20%2F%2011-263745?style=flat-square)
 [![GitHub Stars](https://img.shields.io/github/stars/lippdev/consolemode?style=flat-square&color=62efbb&label=Stars)](https://github.com/lippdev/consolemode/stargazers)
 [![AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-263745?style=flat-square)](LICENSE)
+[![Apoyar el proyecto en Ko-fi](assets/ko-fi-badge.svg)](https://ko-fi.com/lippdev)
 
 [![Console Mode 2.0 · Ver la demostración](assets/console-mode-2-preview.webp)](assets/console-mode-2.mp4?raw=true)
 
@@ -16,9 +17,11 @@
 
 ## Novedades de la beta para Windows
 
+En la beta 5, pulsa **F11** para activar o desactivar la **pantalla completa sin bordes**. También puedes elegir el modo en **Sistema → Apariencia**. La aplicación recuerda tu elección. Esta versión añade japonés, coreano, chino simplificado y tradicional, visitas guiadas y un formulario para enviar comentarios.
+
 Fija juegos recientes de Steam en Inicio, cambia de ventana con la cruceta y elige el audio HDMI del televisor aunque su pantalla esté desactivada en Windows.
 
-> El instalador principal sustituye a la versión 1.7.1. Si ya usas una alfa o beta, actualiza desde la aplicación para conservar la instalación y los ajustes.
+> El instalador principal **sustituye a la versión 1.7.1**. Si usas la beta principal de la 2.0, actualiza desde la aplicación. Si instalaste una versión de prueba en paralelo con la 1.7.1, conserva esa instalación para seguir usando ambas.
 
 ### Memoria en reposo
 
@@ -84,6 +87,12 @@ Las novedades de cada versión están en el [CHANGELOG.en-US.md](CHANGELOG.en-US
 [GNU Affero General Public License v3.0 only](LICENSE) · [Avisos de terceros](THIRD_PARTY_NOTICES.md) · [Política de firma de código](docs/CODE_SIGNING.md)
 
 *Esta página es una traducción del README en inglés. Si algo no coincide, la versión en inglés es la vigente.*
+
+## Apoya el proyecto
+
+Console Mode es gratuito. Si ahora te resulta más fácil jugar en la tele y te apetece invitarme a un café, visita [ko-fi.com/lippdev](https://ko-fi.com/lippdev). Tu apoyo me ayuda a pagar las herramientas de IA que uso para desarrollar la aplicación.
+
+[![Código QR para apoyar el proyecto en Ko-fi](assets/ko-fi-qr.svg)](https://ko-fi.com/lippdev)
 
 ## Historial de estrellas
 

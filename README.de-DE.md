@@ -4,11 +4,12 @@
 
 **Auf dem Fernseher spielen und danach zum gewohnten Desktop zurückkehren.** Mach deinen Windows-PC mit einem Klick zur **Spielkonsole**: Der Fernseher wird zum Hauptbildschirm, die anderen Bildschirme gehen aus, der Ton wechselt und deine Spieleoberfläche startet. Beende das Spiel und dein Schreibtisch-Setup kommt von selbst zurück.
 
-[**↓ Stabil 1.7.1**](https://github.com/lippdev/consolemode/releases/tag/v1.7.1)　·　[**Beta 4 testen**](https://github.com/lippdev/consolemode/releases/tag/v2.0.0-beta.4)　·　[Offizielle Website](https://filipemoreira.dev/console-mode)
+[**↓ Stabil 1.7.1**](https://github.com/lippdev/consolemode/releases/tag/v1.7.1)　·　[**Beta 5 testen**](https://github.com/lippdev/consolemode/releases/tag/v2.0.0-beta.5)　·　[Offizielle Website](https://filipemoreira.dev/console-mode)
 
 ![Windows 10 / 11](https://img.shields.io/badge/Windows-10%20%2F%2011-263745?style=flat-square)
 [![GitHub Stars](https://img.shields.io/github/stars/lippdev/consolemode?style=flat-square&color=62efbb&label=Stars)](https://github.com/lippdev/consolemode/stargazers)
 [![AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-263745?style=flat-square)](LICENSE)
+[![Das Projekt auf Ko-fi unterstützen](assets/ko-fi-badge.svg)](https://ko-fi.com/lippdev)
 
 [![Console Mode 2.0 · Demo ansehen](assets/console-mode-2-preview.webp)](assets/console-mode-2.mp4?raw=true)
 
@@ -16,9 +17,11 @@
 
 ## Neu in der Windows-Beta
 
+Mit **F11** schaltest du in Beta 5 das **rahmenlose Vollbild** ein und aus. Unter **System → Darstellung** kannst du den Anzeigemodus wählen. Die App merkt sich deine Auswahl. Neu sind außerdem Japanisch, Koreanisch, vereinfachtes und traditionelles Chinesisch, geführte Touren und ein Feedbackformular.
+
 Hefte aktuelle Steam-Spiele an die Startseite, wechsle mit dem Steuerkreuz zwischen Fenstern und wähle den HDMI-Tonausgang des Fernsehers auch bei deaktiviertem Bildschirm.
 
-> Das Hauptinstallationsprogramm ersetzt 1.7.1. Aktualisiere eine vorhandene Alpha oder Beta direkt in der App, um Installation und Einstellungen zu behalten.
+> Das Hauptinstallationsprogramm **ersetzt 1.7.1**. Die reguläre Beta von 2.0 kannst du in der App aktualisieren. Wenn du eine Vorschau parallel zu 1.7.1 installiert hast, behalte diese Installation bei, um beide Versionen weiter zu nutzen.
 
 ### RAM im Leerlauf
 
@@ -85,6 +88,12 @@ Was in jeder Version neu ist, steht im [CHANGELOG.en-US.md](CHANGELOG.en-US.md) 
 [Nur GNU Affero General Public License v3.0](LICENSE) · [Hinweise zu Drittanbietern](THIRD_PARTY_NOTICES.md) · [Richtlinie zur Codesignierung](docs/CODE_SIGNING.md)
 
 *Diese Seite ist eine Übersetzung des englischen README. Wenn etwas abweicht, gilt die englische Version als aktuell.*
+
+## Das Projekt unterstützen
+
+Console Mode ist kostenlos. Wenn dir das Spielen am Fernseher damit leichter fällt und du mir einen Kaffee spendieren möchtest, besuche [ko-fi.com/lippdev](https://ko-fi.com/lippdev). Deine Unterstützung hilft mir, die KI-Tools für die Entwicklung der App zu bezahlen.
+
+[![QR-Code zur Unterstützung des Projekts auf Ko-fi](assets/ko-fi-qr.svg)](https://ko-fi.com/lippdev)
 
 ## Sterne auf GitHub
 

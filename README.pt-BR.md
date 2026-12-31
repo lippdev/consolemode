@@ -4,11 +4,12 @@
 
 **Jogue na TV. Ao sair, tenha sua mesa de volta.** O Console Mode troca as telas e o áudio, abre seu iniciador e restaura a configuração do PC quando a sessão termina.
 
-[**↓ Estável 1.7.1**](https://github.com/lippdev/consolemode/releases/tag/v1.7.1)　·　[**Testar a Beta 4**](https://github.com/lippdev/consolemode/releases/tag/v2.0.0-beta.4)　·　[Site oficial](https://filipemoreira.dev/console-mode?lang=pt)
+[**↓ Estável 1.7.1**](https://github.com/lippdev/consolemode/releases/tag/v1.7.1)　·　[**Testar a Beta 5**](https://github.com/lippdev/consolemode/releases/tag/v2.0.0-beta.5)　·　[Site oficial](https://filipemoreira.dev/console-mode?lang=pt)
 
 ![Windows 10 / 11](https://img.shields.io/badge/Windows-10%20%2F%2011-263745?style=flat-square)
 [![GitHub Stars](https://img.shields.io/github/stars/lippdev/consolemode?style=flat-square&color=62efbb&label=Stars)](https://github.com/lippdev/consolemode/stargazers)
 [![AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-263745?style=flat-square)](LICENSE)
+[![Apoiar o projeto no Ko-fi](assets/ko-fi-badge.svg)](https://ko-fi.com/lippdev)
 
 [![Console Mode 2.0 · Assistir à demonstração](assets/console-mode-2-preview.webp)](assets/console-mode-2.mp4?raw=true)
 
@@ -16,9 +17,11 @@
 
 ## Novidades da beta para Windows
 
+Na Beta 5, use **F11** para alternar a **tela cheia sem bordas** ou escolha **Sistema → Aparência → Janela e tema → Modo de exibição**. O Console Mode lembra sua escolha. A atualização também traz japonês, coreano, chinês simplificado e tradicional, tours guiados e um formulário de feedback no app.
+
 Fixe jogos recentes da Steam na tela inicial, alterne entre janelas com o direcional e escolha a saída HDMI da TV mesmo com a tela desativada no Windows.
 
-> O instalador principal substitui a 1.7.1. Se você já usa uma alpha ou beta, atualize pelo aplicativo para manter sua instalação e seus ajustes.
+> O instalador principal **substitui a 1.7.1**. Se você usa a beta principal da 2.0, atualize em **Sistema → Atualizações**. Se instalou uma prévia em paralelo com a 1.7.1, mantenha essa instalação para continuar usando as duas versões.
 
 ### Memória em repouso
 
@@ -121,6 +124,12 @@ Todos os detalhes nas [notas da versão](https://github.com/lippdev/consolemode/
 - As versões ainda não são assinadas, então o Windows SmartScreen ou um antivírus pode avisar sobre o download; o código está todo aqui.
 
 Licença [GNU Affero General Public License v3.0 only](LICENSE) · [Avisos de terceiros](THIRD_PARTY_NOTICES.md) · [Política de assinatura de código](docs/CODE_SIGNING.md)
+
+## Apoie o projeto
+
+O Console Mode é gratuito. Se ficou mais fácil jogar na sua TV e você quiser me pagar um café, visite [ko-fi.com/lippdev](https://ko-fi.com/lippdev). Seu apoio ajuda a pagar as ferramentas de IA que uso para desenvolver o app.
+
+[![QR Code para apoiar o projeto no Ko-fi](assets/ko-fi-qr.svg)](https://ko-fi.com/lippdev)
 
 ## Histórico de estrelas
 
