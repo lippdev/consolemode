@@ -115,6 +115,21 @@ $expectedProduct = if ($version.Contains('-')) { 'Console Mode 2.0 Beta' } else 
 if ($installed.DisplayName -ne $expectedProduct -or (Get-Item -LiteralPath $stableExe).VersionInfo.ProductName -ne $expectedProduct) {
     throw "Unexpected product identity for $version"
 }
+# A migrated profile sees the one-time invitation first. Interrupt it and
+# relaunch to verify the update notice was neither lost nor blocked by it.
+while (!(Test-Path $profile) -or (Get-Content $profile -Raw | ConvertFrom-Json).supportInviteShown -ne $true) {
+    if ((Get-Date) -gt $deadline) { throw 'First support invitation timed out after migration' }
+    Start-Sleep -Milliseconds 500
+}
+if ((Get-Content $profile -Raw | ConvertFrom-Json).lastRunVersion -eq $version) {
+    throw 'Update notice was consumed before the invitation was dismissed'
+}
+$app = Get-Process -Name ConsoleMode | Where-Object Path -eq $stableExe
+if (@($app).Count -ne 1) { throw 'Expected one running primary installation' }
+$app.Kill()
+if (!$app.WaitForExit(10000)) { throw 'Could not interrupt the first run' }
+Start-Process -FilePath $stableExe -ArgumentList '--show'
+$deadline = (Get-Date).AddSeconds(45)
 while (!(Test-Path $profile) -or (Get-Content $profile -Raw | ConvertFrom-Json).lastRunVersion -ne $version) {
     if ((Get-Date) -gt $deadline) { throw 'Beta welcome timed out' }
     Start-Sleep -Milliseconds 500
@@ -135,6 +150,7 @@ foreach ($link in 'Programs\Console Mode.lnk','Desktop\Console Mode 1 Click.lnk'
 $import = Get-Content $profile -Raw | ConvertFrom-Json
 if ($import.appLanguage -ne 'de-DE' -or $import.importedFrom -ne '1.7' -or !$import.startWithWindows) { throw 'Profile migration failed' }
 if ($current.version -ne $import.lastRunVersion) { throw 'Update notice not recorded' }
+if ($import.supportInviteShown -ne $true) { throw 'Invitation state lost after relaunch' }
 if ($import.trayAfterSession -ne $false -or $import.confirmEverySession -ne $false -or $import.showItemArt -ne $true) {
     throw 'New 2.0 preferences unexpectedly changed migration defaults'
 }
@@ -142,7 +158,7 @@ Stop-TestInstance $stableExe
 
 # Repeat Setup with a pre-existing 2.x profile, deliberately different from the 1.7.1 copy.
 # This checks profile precedence and registration on the disposable runner, not the live GitHub feed.
-Set-Content -LiteralPath $profile -Encoding ASCII -Value '{"appLanguage":"fr-FR","fullscreenMode":"playnite","trayAfterSession":true,"checkUpdates":false,"tourDone":true,"lastRunVersion":"2.0.0-beta.3","unknownCiSetting":123}'
+Set-Content -LiteralPath $profile -Encoding ASCII -Value '{"appLanguage":"fr-FR","fullscreenMode":"playnite","trayAfterSession":true,"checkUpdates":false,"tourDone":true,"supportInviteShown":true,"lastRunVersion":"2.0.0-beta.3","unknownCiSetting":123}'
 Clear-Content -LiteralPath $log
 Invoke-Setup $primary @('/SILENT','/SUPPRESSMSGBOXES','/NORESTART','/CLOSEAPPLICATIONS')
 $deadline = (Get-Date).AddSeconds(45)
