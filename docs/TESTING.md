@@ -1,5 +1,59 @@
 # Roteiro de testes manuais
 
+## Console Mode 2.0 Beta 5 para Windows
+
+### Janela, maximização e tela cheia sem bordas (#248)
+
+- [ ] Abrir um perfil novo e outro de uma versão anterior. Ambos começam em **Janela**. Em **Sistema → Aparência → Janela e tema → Modo de exibição**, testar **Janela**, **Maximizado** e **Tela cheia sem bordas** com mouse, teclado e controle. Fechar o processo e reabrir em cada modo.
+- [ ] Em **Maximizado**, conferir que a barra de tarefas continua acessível. Em **Tela cheia sem bordas**, conferir se a área do app ocupa o monitor inteiro, inclusive com a barra de tarefas em outra posição. Nenhum controle da barra de título deve aparecer.
+- [ ] Redimensionar e mover a janela para um segundo monitor com escala diferente. Usar **F11** duas vezes e conferir tamanho, posição e foco. Repetir partindo de **Maximizado**, com os botões nativos de restaurar e maximizar e mantendo **F11** pressionado. Fechar e reabrir em tela cheia e usar **F11** para voltar ao modo anterior.
+- [ ] Com o processo encerrado, abrir o executável com `--fullscreen`. Fechar sem mudar opções e abrir normalmente. A preferência anterior deve permanecer. Com o app aberto, testar `--show` e a restauração da bandeja nos três modos.
+- [ ] Usar o menu da sessão com a janela visível e oculta. Ao fechar o menu, conferir modo e visibilidade anteriores. Repetir após confirmar e após cancelar a imagem na TV. A tela cheia temporária não pode sobrescrever a preferência nem alterar o iniciador salvo.
+- [ ] Em cada modo, iniciar no monitor secundário e usar a TV como tela de jogo. Ativar a volta à bandeja ao encerrar a sessão. Ao abrir pelo ícone, conferir o monitor, o modo anterior e a posição da janela. Repetir com a TV desconectada e verificar se o app continua acessível em uma tela ativa.
+
+### Tour de primeiro acesso e novidades da versão
+
+- [ ] Em um perfil novo, conferir as nove etapas do tour completo. Percorrer os iniciadores, a aba Sessão, os atalhos, a Aparência e o feedback. Não deve aparecer um resumo de atualização, e nenhuma opção do fundo deve mudar. Concluir ou pular e rever pelo botão **Y** no cartão **Boas-vindas**.
+- [ ] Atualizar de cada uma das Betas 1 a 4. Repetir com `tourDone` ausente, falso e verdadeiro. Dispensar o convite do Ko-fi se o perfil ainda não o viu. Ver as sete etapas das novidades no idioma salvo, sem o tour de primeiro uso. Reabrir e conferir que o app vai direto ao Início.
+- [ ] Na quinta etapa, alternar com **X** entre o tour e o resumo. Conferir a segunda página e o retorno à quinta etapa. Mudar de página no resumo e conferir que o tour passa a acompanhar essa página.
+- [ ] Em cada etapa, testar **Y → Ver no app**. Conferir o foco em Idioma, Relatar um problema, modo de exibição, jogos da Steam, iniciador padrão, confirmação de imagem e verificação de atualizações na abertura. Não abrir apps, alterar opções, enviar feedback ou iniciar um download.
+- [ ] Importar da 1.7.1 com e sem histórico de versão. Conferir os sete destaques em três páginas e o tour completo após fechar o resumo se o perfil tiver o tour pendente. Voltar de uma versão superior para a Beta 5 e confirmar que o aviso de atualização não aparece.
+- [ ] Iniciar na bandeja, aguardar e exibir a janela. Repetir com uma sessão iniciada por atalho. Conferir que as novidades aguardam o Início visível e não cobrem o jogo, o pedido de confirmação de imagem nem os avisos de recuperação.
+- [ ] Abrir uma sessão por atalho durante o tour e retornar ao app. Conferir que o tour automático retoma na mesma etapa. Manter o analógico inclinado ou a tecla de direção pressionada. Deve avançar uma etapa até soltar e mover novamente. Desconectar o controle e conferir que a etapa não muda.
+- [ ] Em **Sistema → Atualizações → Ver as novidades**, testar direcional, LB/RB, A e B no controle físico, setas, Enter e Esc no teclado e as setas, os botões e o clique direito no mouse. Fechar em qualquer página e conferir que o foco continua na mesma linha. Clicar no fundo não deve acionar outro comando.
+- [ ] Trocar de idioma, desconectar a rede e rever os dois tours. Inverter a direção rapidamente e repetir com as animações do Windows desativadas. Conferir textos, ícones, relógio e botões em 720p, 1080p, ultrawide e com escala alta. Em janela baixa, verificar se o cartão deixa visíveis a opção destacada e seus controles.
+
+### Idiomas e fontes
+
+- [ ] Em um perfil novo, abrir **Sistema → Idioma**. Ver os dez nomes, chegar ao último pelo controle e pelo mouse, cancelar e confirmar que o idioma não mudou.
+- [ ] Selecionar 日本語, 한국어, 简体中文 e 繁體中文. Conferir a troca na hora, inclusive na bandeja, e fechar e reabrir o app após cada escolha.
+- [ ] Em cada idioma, conferir o primeiro acesso, a tela Início, opções da Steam, Sessão, menu de janelas, TV, Sobre e feedback. Usar nomes longos de telas e saídas de áudio. Verificar caracteres ausentes, pontuação e cortes em 720p, 1080p, ultrawide e escalas de 100%, 125% e 150%.
+- [ ] Com leitores nativos, revisar termos de jogos, botões, restauração, mensagens de erro e a diferença entre fechar uma janela e encerrar uma sessão. Conferir as duas variantes do chinês separadamente.
+- [ ] Em um Windows descartável, escolher cada idioma novo no instalador. Conferir o primeiro acesso e a atualização de um perfil com outro idioma salvo. Testar uma atualização silenciosa e um perfil que segue o idioma do Windows.
+
+### Feedback e apoio
+
+- [ ] Em **Sistema → Feedback e apoio**, entrar e sair de **Relatar um problema** por mouse, teclado e controle. O envio de eventos deve começar desligado a cada abertura, inclusive após cancelar a leitura.
+- [ ] Com o formulário em branco, ligar os eventos. **Continuar no GitHub** deve continuar desabilitado. Escolher **O jogo abre na tela errada** e avançar apenas com o controle. Conferir se o título e o corpo identificam o problema.
+- [ ] Percorrer a lista até **Outro problema**. Cancelar a lista com **B**, reabrir e selecionar a opção. Ela exige texto. Testar uma descrição sem categoria e outra com categoria, incluindo espaços, acentos, emoji, várias linhas e os atalhos Q, E, M, X e Y. Usar **Tab**, **Shift+Tab**, seleção, recorte, colagem e edição pelo mouse.
+- [ ] Usar os métodos de entrada do Windows em japonês, coreano e nas duas variantes do chinês. Confirmar uma composição com **Enter**, conferir a posição do cursor e testar a troca de candidato. Nenhuma tecla deve mudar de aba durante a digitação.
+- [ ] Colar 2.000 caracteres e depois exceder o limite. Conferir se o conteúdo anterior foi preservado. Para um texto longo, escolher **Copiar texto e continuar**, colar no GitHub e descartar sem publicar. Ao cancelar e reabrir, verificar que o campo está vazio e nenhum texto foi gravado no perfil ou no log.
+- [ ] Ativar **Incluir eventos recentes**. A prévia pode ter até cinco horários e códigos. Usar dados fictícios para confirmar que nomes de dispositivos, usuários, caminhos, links e argumentos não aparecem. Repetir sem arquivo e com um arquivo ilegível.
+- [ ] Em **Continuar no GitHub**, conferir o título, as perguntas traduzidas e os dados técnicos. Descartar o rascunho sem publicar. Testar também **Sugerir uma melhoria**, que exige texto e não inclui eventos.
+- [ ] Em **Sistema → Sobre**, testar o mesmo relato e **Exportar diagnóstico**. O segundo comando salva `diagnostico.txt` e copia seu conteúdo sem abrir o navegador. Verificar o arquivo antes de compartilhar.
+- [ ] Em um perfil novo e em um de uma beta anterior sem `supportInviteShown`, conferir o convite do Ko-fi logo após a animação de abertura, antes do tour ou das novidades. Repetir com a animação desativada e pulando a abertura. Verificar os textos e o QR Code na TV, em janela pequena e com movimento reduzido. Ler o código pelo celular e conferir o destino `https://ko-fi.com/lippdev` sem efetuar pagamento.
+- [ ] Fechar a janela com o convite aberto. Conferir `supportInviteShown: true` e reabrir o app. O tour ou as novidades devem continuar pendentes, sem outro convite. Com o perfil da versão atual e o tour já concluído, abrir diretamente no Início.
+- [ ] Testar **A**, Enter, **B**, Esc e clique direito para seguir sem abrir o navegador. Clicar no fundo não deve ativar outro comando. Reabrir o app, rever o tour e atualizar a versão. O convite não deve se repetir.
+- [ ] Em perfis separados, testar **X**, o botão, o link e o próprio QR Code com o mouse. Verificar o endereço do Ko-fi no navegador. Se o navegador não abrir, o QR Code e a opção de continuar devem permanecer disponíveis.
+- [ ] Com o navegador padrão fechado e depois já aberto, clicar em **Apoiar pelo Ko-fi** no convite. Voltar ao Console Mode e avançar no tour ou nas novidades. O processo e a janela devem continuar ativos. Clicar duas vezes durante a abertura não deve duplicar o pedido.
+- [ ] Repetir com **Continuar no GitHub** e **Copiar texto e continuar** em um relato fictício, sem publicar. Verificar com eventos desligados e ligados. Voltar ao app e abrir uma sugestão. Se a abertura falhar ou demorar, o texto deve continuar editável e alterações mais recentes devem ser preservadas.
+- [ ] Com a área de transferência ocupada, tentar **Copiar texto e continuar**. Conferir o aviso e o relato intacto, sem abrir o navegador. Liberar a área de transferência e tentar novamente. Enquanto o link abre, cancelar o relato e iniciar uma sugestão. A resposta da tentativa anterior deve deixar a nova sugestão aberta.
+- [ ] Iniciar pela bandeja e por um atalho de sessão. O convite e o primeiro tour devem esperar a tela Início ficar visível. Não interromper jogos, recuperação ou confirmações de imagem.
+- [ ] Em **Apoie o projeto**, conferir o destino da estrela e que o app não concede uma estrela automaticamente. Selecionar **Apoiar pelo Ko-fi** por controle e mouse. Verificar que o navegador abre apenas `https://ko-fi.com/lippdev`, sem anexar dados nem iniciar uma cobrança. Voltar ao app e confirmar que o foco continua na opção escolhida.
+- [ ] Com **Apoiar pelo Ko-fi** em foco, reduzir a altura da janela e conferir o contorno inteiro acima do rodapé. Alternar entre os dois links e rolar a lista com o mouse. Conferir a dica **A Abrir**.
+
+## Versões 1.x
+
 Tudo aqui precisa de hardware ou de olho humano e **não é coberto pelos testes automáticos** (`dotnet test`). Marque `[x]` e anote o resultado. Quando algo falhar, abra uma issue com o formulário de feedback (`consolemode://` não precisa; o botão de feedback já preenche o ambiente).
 
 Como testar em build de desenvolvimento: `dotnet build src/ConsoleMode -c Debug -r win-x64` e rode `src/ConsoleMode/bin/Debug/net8.0-windows10.0.19041.0/win-x64/ConsoleMode.exe`. Os dados ficam em `ConsoleMode_Data` ao lado do exe (`config.json`, `consolemode.log`).
@@ -27,7 +81,7 @@ Use um PC de validação ou uma VM descartável para instalação, atualização
 - [ ] Em perfil descartável, colocar um `config.json` ilegível com um arquivo legado válido. Reabrir sem substituir ou reimportar o perfil. Restaurar a leitura e conferir os valores. Testar JSON inválido com backup anterior e, separadamente, permissão de gravação negada. Um erro de gravação precisa ser visível.
 - [ ] Reiniciar após escolher o fundo do Início. Editar apenas HDR de um jogo com 3440 × 1440 a 165 Hz e 97 FPS. Conferir os valores importados, inclusive depois de reiniciar. Ao fechar um jogo aberto diretamente, verificar retorno ao limite da sessão no RTSS, inclusive com limite personalizado de 117 FPS.
 - [ ] Usar um log de teste de mais de 512 KiB com acentos e texto em russo. Conferir a rotação sem fechamento, o relatório sem URL de webhook e o aviso correto quando o arquivo não puder ser salvo.
-- [ ] Validar Steam, Playnite e aplicativo próprio com controle Xbox e DualSense, mouse silencioso, menu de janelas, atalhos, abertura do menu de três pontos, licenças, telas pequenas e textos longos nos seis idiomas. Verificar também a TV inativa da #240 e o roteiro da #242 abaixo.
+- [ ] Validar Steam, Playnite e aplicativo próprio com controle Xbox e DualSense, mouse silencioso, menu de janelas, atalhos, abertura do menu de três pontos, licenças, telas pequenas e textos longos nos dez idiomas. Verificar também a TV inativa da #240 e o roteiro da #242 abaixo.
 
 ## 2.0 Beta 4 — Recuperação, Playnite e projetores com EDID em espera (#242)
 

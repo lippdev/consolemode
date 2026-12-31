@@ -1,13 +1,6 @@
-//! Reads the GitHub release body (1.7 ReleaseNotes.cs) and decides when to show "what's new".
-//!
-//! The body has one section per language, each opened by a fixed `## …` heading; a body without
-//! language headings is English-only and shown to everyone. A hidden summary per translated
-//! changelog (`<!-- summary pt-BR: first item -->`) wins over the English notes.
-//!
-//! "What's new" after an update (2.0): the update that gets installed leaves its notes in the data
-//! folder ([`Saved`]); the next start, when the version is not the one that ran last time, shows the
-//! first item once. Without saved notes (an install done by hand) it only names the version and
-//! points to the release page.
+//! Localized highlights for the installed release. GitHub notes can include
+//! two language sections or a hidden translated summary. The caller may also
+//! supply the exact versioned section of the changelog for offline installs.
 
 use semver::Version;
 use serde::{Deserialize, Serialize};
@@ -19,33 +12,77 @@ pub const SUMMARY_PREFIX: &str = "<!-- summary ";
 /// The longest item shown.
 const MAX_CHARS: usize = 140;
 
-/// First real line of the notes in `language` (a catalog code such as "pt-BR"), skipping headings and
-/// list markers, or None when the release has no notes in that language.
-pub fn first_line(notes: Option<&str>, language: &str) -> Option<String> {
-    let notes = notes.filter(|n| !n.trim().is_empty())?;
-    let notes = notes.replace("\r\n", "\n");
-    let lines: Vec<&str> = notes.split('\n').collect();
-    if let Some(summary) = summary(&lines, language) { return Some(summary); }
+/// Compact sentences for a couch-sized UI. Stay inside the release's notes:
+/// installation instructions, assets and comments are not change entries.
+pub fn highlights(notes: &str, language: &str) -> Vec<String> {
+    let lines: Vec<_> = notes.lines().collect();
+    let has_pt = lines.iter().any(|l| is_heading(l, PORTUGUESE_HEADING));
+    let has_en = lines.iter().any(|l| is_heading(l, ENGLISH_HEADING));
+    let full_translation = (language == "pt-BR" && has_pt) || (language == "en-US" && has_en);
+    let local = summary(&lines, language);
+    if !full_translation && let Some(local) = local { return vec![local]; }
 
-    // the release body has pt-BR and en-US sections; every other language reads the English one
-    let mut english = language != "pt-BR";
-    let bilingual = lines.iter().any(|l| is_heading(l, PORTUGUESE_HEADING) || is_heading(l, ENGLISH_HEADING));
-    // since 1.5.0-beta.6 the body is English only (Portuguese lives in CHANGELOG.md, linked from the body),
-    // so a body without language headings is shown to everyone
-    if !bilingual { english = false; }
-
-    let (wanted, other) = if english { (ENGLISH_HEADING, PORTUGUESE_HEADING) } else { (PORTUGUESE_HEADING, ENGLISH_HEADING) };
-    let mut in_section = !bilingual;
+    // A full section in this language beats the single-line summary. If only
+    // one section exists, use it rather than showing an empty dialog.
+    let (wanted, other) = if has_pt && (language == "pt-BR" || !has_en) {
+        (PORTUGUESE_HEADING, ENGLISH_HEADING)
+    } else { (ENGLISH_HEADING, PORTUGUESE_HEADING) };
+    let bilingual = has_pt || has_en;
+    let mut active = !bilingual;
+    let mut entries = Vec::new();
+    let mut prose = None;
+    let mut in_comment = false;
     for raw in lines {
-        if is_heading(raw, wanted) { in_section = true; continue; }
-        if is_heading(raw, other) { in_section = false; continue; }
-        if !in_section { continue; }
-        let trimmed = raw.trim();
-        if trimmed.is_empty() || trimmed.starts_with('#') || trimmed == "---" { continue; }
-        let line = clean(trimmed);
-        if !line.is_empty() { return Some(line); }
+        let trimmed = raw.trim().trim_start_matches('\u{feff}');
+        if in_comment || trimmed.starts_with("<!--") {
+            in_comment = !trimmed.contains("-->");
+            continue;
+        }
+        if is_heading(raw, wanted) { active = true; continue; }
+        if is_heading(raw, other) { active = false; continue; }
+        if !active { continue; }
+        if trimmed.is_empty() { continue; }
+        let heading = trimmed.trim_start_matches('#').trim().to_lowercase();
+        if trimmed == "---" || (trimmed.starts_with('#') && [
+            "downloads", "arquivos para baixar", "installation", "instalação", "how to install", "checksums",
+        ].iter().any(|h| heading.starts_with(h))) {
+            break;
+        }
+        if trimmed.starts_with(['#', '>', '|', '<']) || trimmed.starts_with("http") { continue; }
+        let item = trimmed.starts_with("- ") || trimmed.starts_with("* ") || trimmed.starts_with("+ ");
+        let text = clean(trimmed.trim_start_matches("+ "));
+        if text.is_empty() { continue; }
+        if item {
+            if !entries.contains(&text) { entries.push(text); }
+            if entries.len() == 12 { break; }
+        } else if prose.is_none() {
+            prose = Some(text);
+        }
     }
-    None
+    if entries.is_empty() { entries.extend(local.or(prose)); }
+    entries
+}
+
+/// For older consumers of the single-line release summary.
+pub fn first_line(notes: Option<&str>, language: &str) -> Option<String> {
+    highlights(notes?, language).into_iter().next()
+}
+
+/// A manual upgrade may have no downloaded notes. Only the exact numbered
+/// section is usable: never show Unreleased or a different tag as this release.
+pub fn version_section<'a>(changelog: &'a str, version: &str) -> Option<&'a str> {
+    let key = format!("## [{version}]");
+    let mut start = None;
+    let mut pos = 0;
+    for line in changelog.split_inclusive('\n') {
+        let heading = line.trim().trim_start_matches('\u{feff}');
+        if heading.starts_with("## ") {
+            if let Some(from) = start { return Some(changelog[from..pos].trim()); }
+            if heading.starts_with(&key) { start = Some(pos + line.len()); }
+        }
+        pos += line.len();
+    }
+    start.map(|from| changelog[from..].trim())
 }
 
 /// The hidden summary for exactly `language`, if the release has one.
@@ -63,7 +100,7 @@ fn summary(lines: &[&str], language: &str) -> Option<String> {
 /// Plain text for the notice: no list marker, bold or link syntax, at most 140 characters.
 fn clean(text: &str) -> String {
     let t = text.trim().trim_start_matches(['-', '*', ' ']).replace("**", "");
-    let line = strip_links(&t).trim().to_string();
+    let line = strip_links(&t).replace('`', "").trim().to_string();
     if line.chars().count() > MAX_CHARS { format!("{}…", line.chars().take(MAX_CHARS).collect::<String>()) } else { line }
 }
 
@@ -107,34 +144,71 @@ pub const FILE: &str = "whatsnew.json";
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Notice {
     pub version: String,
-    /// The first item of the notes, when there are notes for this version.
-    pub line: Option<String>,
+    /// Bounded plain text, never a saved URL or raw Markdown.
+    pub items: Vec<String>,
     pub url: String,
 }
 
-/// The release page of a version, when nothing saved knows better.
+/// Build the public URL from the configured repository and installed version.
 pub fn release_url(repository: &str, version: &str) -> String { format!("https://github.com/{repository}/releases/tag/v{version}") }
+
+/// An earlier numbered beta of this release is an experienced tester, even
+/// when the old profile has no tour flag. The update channel alone (also
+/// available on 1.7) is not evidence of having used the new interface.
+pub fn beta_upgrade(previous: &str, installed: &str) -> bool {
+    fn beta(s: &str) -> Option<(u64, u64, u64, u64)> {
+        let v = Version::parse(s.strip_prefix('v').unwrap_or(s)).ok()?;
+        let serial = v.pre.as_str().strip_prefix("beta.")?.parse::<u64>().ok()?;
+        Some((v.major, v.minor, v.patch, serial))
+    }
+    matches!((beta(previous), beta(installed)),
+        (Some((a, b, c, old)), Some((x, y, z, new))) if (a, b, c) == (x, y, z) && old < new)
+}
 
 /// At start: `(the notice to show, the version to record as the last one that ran)`.
 /// `last_run` empty is a first run (or a config from before this existed): nothing to announce, just
 /// record the version. A version that is not newer than the last one (a downgrade) announces nothing.
 pub fn decide(last_run: &str, current: &str, saved: Option<&Saved>, language: &str, repository: &str) -> (Option<Notice>, String) {
     if (last_run.is_empty() && current != BETA_WELCOME) || last_run == current { return (None, current.to_string()); }
-    let newer = match (Version::parse(last_run), Version::parse(current)) { (Ok(a), Ok(b)) => b > a, _ => true };
-    if !newer { return (None, current.to_string()); }
-    let mine = saved.filter(|s| s.version == current);
-    let notice = Notice {
-        version: current.to_string(),
-        line: mine.and_then(|s| first_line(Some(&s.notes), language)),
-        // The notes file can outlive an installer. Only open the page of the installed version.
-        url: release_url(repository, current),
+    let newer = match (Version::parse(last_run.strip_prefix('v').unwrap_or(last_run)), Version::parse(current)) {
+        (Ok(a), Ok(b)) => b.cmp_precedence(&a).is_gt(),
+        _ => true,
     };
-    (Some(notice), current.to_string())
+    if !newer { return (None, current.to_string()); }
+    (Some(notice(current, saved, language, repository)), current.to_string())
+}
+
+/// Also used by the manual entry in System → Updates. Only the installed
+/// version determines the link, even if the saved file has been edited.
+pub fn notice(current: &str, saved: Option<&Saved>, language: &str, repository: &str) -> Notice {
+    let mine = saved.filter(|s| s.version == current);
+    Notice {
+        version: current.to_string(),
+        items: mine.map_or_else(Vec::new, |s| highlights(&s.notes, language)),
+        url: release_url(repository, current),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_an_earlier_beta_of_the_same_release_gets_the_update_tour() {
+        let current = "2.0.0-beta.5";
+        for last in ["2.0.0-beta.1", "2.0.0-beta.4", "v2.0.0-beta.3", "2.0.0-beta.2+local"] {
+            assert!(beta_upgrade(last, current), "{last}");
+        }
+        for last in ["", "1.7.1", "1.7.1-beta.1", "2.0.0-alpha.3", "2.0.0-beta", "bad-beta.4",
+            "2.0.0-beta.3.test", "2.0.0-beta.5", "v2.0.0-beta.5", "2.0.0-beta.10", "2.0.0", "2.1.0-beta.1"] {
+            assert!(!beta_upgrade(last, current), "{last}");
+        }
+        assert!(beta_upgrade("2.0.0-beta.9", "2.0.0-beta.10"));
+        assert!(!beta_upgrade(current, "2.0.0"));
+        for last in ["v2.0.0-beta.5", "2.0.0-beta.5+local", "v2.0.0-beta.6"] {
+            assert!(decide(last, current, None, "en-US", "r/r").0.is_none());
+        }
+    }
 
     #[test]
     fn beta_welcomes_new_and_upgrading_users_once() {
@@ -218,7 +292,8 @@ mod tests {
     fn an_update_shows_the_first_item_of_its_notes_once() {
         let (notice, record) = decide("2.0.0-alpha.1", "2.0.0-alpha.2", Some(&saved("2.0.0-alpha.2")), "en-US", "lippdev/consolemode");
         let n = notice.unwrap();
-        assert_eq!((n.version.as_str(), n.line.as_deref()), ("2.0.0-alpha.2", Some("Battery in the top bar. (#9)")));
+        assert_eq!(n.version, "2.0.0-alpha.2");
+        assert_eq!(n.items, ["Battery in the top bar. (#9)"]);
         assert_eq!(n.url, "https://github.com/lippdev/consolemode/releases/tag/v2.0.0-alpha.2");
         assert_eq!(record, "2.0.0-alpha.2");
         // alpha.10 is newer than alpha.9 (not a text comparison)
@@ -230,7 +305,7 @@ mod tests {
         // installed by hand, or the saved notes are of another version
         for s in [None, Some(saved("2.0.0-alpha.9"))] {
             let n = decide("2.0.0-alpha.1", "2.0.0-alpha.2", s.as_ref(), "pt-BR", "lippdev/consolemode").0.unwrap();
-            assert_eq!(n.line, None);
+            assert!(n.items.is_empty());
             assert_eq!(n.url, "https://github.com/lippdev/consolemode/releases/tag/v2.0.0-alpha.2");
         }
         // a link that is not https is not followed
@@ -245,6 +320,33 @@ mod tests {
     fn a_downgrade_announces_nothing() {
         let (notice, record) = decide("2.0.0-alpha.5", "2.0.0-alpha.2", None, "pt-BR", "r/r");
         assert_eq!((notice, record.as_str()), (None, "2.0.0-alpha.2"));
+    }
+
+    #[test]
+    fn multiple_changes_stop_at_the_assets_in_the_right_language() {
+        let body = BILINGUAL.replace("### Downloads", "- Added a `TV` option.\n* Fixed [audio](https://example.org/audio).\n### Downloads");
+        assert_eq!(highlights(&body, "ja-JP"), ["Language choice in the installer.", "Added a TV option.", "Fixed audio."]);
+        assert_eq!(highlights(&body, "pt-BR"), ["Escolha do idioma no instalador."]);
+        assert_eq!(highlights("### What's new\n- One\n- One\n- Two\n---\n- Installer", "en-US"), ["One", "Two"]);
+        let raw = (0..30).map(|i| format!("- Fix {i}\n")).collect::<String>();
+        assert_eq!(highlights(&raw, "en-US").len(), 12);
+    }
+
+    #[test]
+    fn full_translation_wins_and_a_single_language_heading_is_still_readable() {
+        let full = "## Português (Brasil)\n- Um\n- Dois\n<!-- summary pt-BR: Só um -->\n<!-- summary ja-JP: 日本語 -->";
+        assert_eq!(highlights(full, "pt-BR"), ["Um", "Dois"]);
+        assert_eq!(highlights(full, "ja-JP"), ["日本語"]);
+        assert_eq!(highlights(full, "en-US"), ["Um", "Dois"]);
+        assert_eq!(highlights("## English (US)\n- First\n<!-- internal\n- Hidden\n-->\n- Second", "pt-BR"), ["First", "Second"]);
+    }
+
+    #[test]
+    fn manual_upgrades_never_show_the_unreleased_section_or_another_versions_notes() {
+        let log = "## [Unreleased]\r\n- Later\r\n## [2.0.0-beta.50]\n- Not yet\n## [2.0.0-beta.5] - 2026-12-30\r\n### Added\r\n- Languages\r\n## [1.7.1]\n- Legacy";
+        assert_eq!(version_section(log, "2.0.0-beta.5"), Some("### Added\r\n- Languages"));
+        assert_eq!(version_section(log, "2.0.0"), None);
+        assert_eq!(version_section(log, "1.7.1"), Some("- Legacy"));
     }
 
     #[test]

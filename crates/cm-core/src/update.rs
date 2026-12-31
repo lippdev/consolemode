@@ -151,7 +151,22 @@ mod tests {
     }
 
     #[test]
+    fn compiled_product_and_channel_match_the_update_policy() {
+        let current = env!("CARGO_PKG_VERSION");
+        let installed = Version::parse(current).unwrap();
+        let preview = !installed.pre.is_empty();
+        let identity = if preview { ("Console Mode 2.0 Beta", "beta") } else { ("Console Mode", "stable") };
+        assert_eq!((PRODUCT, CHANNEL), identity);
+        assert_eq!(IS_PREVIEW, preview);
+        let next_beta = format!("v{}.{}.0-beta.1", installed.major, installed.minor + 1);
+        let feed = list(&[main_release(&next_beta, true)]);
+        assert_eq!(pick_for(&feed, current, true).unwrap().is_some(), preview);
+    }
+
+    #[test]
     fn preview_graduates_to_stable_and_stays_there() {
+        let beta = list(&[main_release("v2.0.0-beta.5", true)]);
+        assert_eq!(pick_for(&beta, "2.0.0-beta.4", true).unwrap().unwrap().version, "2.0.0-beta.5");
         let stable = main_release("v2.0.0", false);
         let feed = list(&[main_release("v2.0.0-rc.1", true), stable.clone()]);
         let u = pick_for(&feed, "2.0.0-beta.5", true).unwrap().unwrap();

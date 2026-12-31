@@ -50,10 +50,10 @@ repositório indicado. **Seção gerada:** não edite à mão, rode `build\Gener
 
 <!-- BEGIN GENERATED (build/Generate-Notices2.ps1) -->
 
-Resumo por licenca (378 pacotes):
+Resumo por licenca (379 pacotes):
 
 - `MIT OR Apache-2.0`: 195
-- `MIT`: 60
+- `MIT`: 61
 - `Apache-2.0 OR MIT`: 28
 - `Unicode-3.0`: 22
 - `Apache-2.0`: 14
@@ -263,6 +263,7 @@ Resumo por licenca (378 pacotes):
 | `profiling-procmacros` | 1.0.18 | MIT OR Apache-2.0 | https://github.com/aclysma/profiling |
 | `pxfm` | 0.1.30 | BSD-3-Clause OR Apache-2.0 | https://github.com/awxkee/pxfm |
 | `qoi` | 0.4.1 | MIT OR Apache-2.0 | https://github.com/aldanor/qoi-rust |
+| `qrcodegen` | 1.8.0 | MIT | https://github.com/nayuki/QR-Code-generator |
 | `quick-error` | 2.0.1 | MIT OR Apache-2.0 | http://github.com/tailhook/quick-error |
 | `quote` | 1.0.47 | MIT OR Apache-2.0 | https://github.com/dtolnay/quote |
 | `rand` | 0.10.4 | MIT OR Apache-2.0 | https://github.com/rust-random/rand |

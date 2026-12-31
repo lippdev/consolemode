@@ -242,10 +242,7 @@ impl Console {
             return;
         }
         if matches!(action, Action::Manage) {
-            if !fse_win::open_settings() {
-                self.show_toast(t("Não foi possível abrir os Ajustes do Windows."), cx);
-            }
-            return;
+            return self.open_windows_settings(cx);
         }
         if gaming_home::ENABLED {
             action.mark_pending(self.gaming_home_rows());

@@ -1,8 +1,5 @@
-//! Sistema → Sobre → "Relatar um problema" (1.7 Diagnostics + Feedback): gathers a diagnostic text
-//! (version, Windows, screens, audio, controllers, the last log lines, with private data stripped),
-//! copies it to the clipboard and saves it in the data folder, then opens the GitHub issue page with the
-//! environment filled in. Nothing is sent anywhere: the user pastes the report and submits the issue.
-//! The format and the redaction are `cm_core::diagnostics`.
+//! Local diagnostic export only. Public issue drafts are built separately in feedback.rs.
+//! The detailed report is copied and saved only when the user explicitly asks for it.
 
 use std::path::Path;
 
@@ -10,7 +7,7 @@ use cm_core::{
     config::Config,
     controller_battery::{self as battery, BatteryReading},
     diagnostics::{self as diag, AppInfo, AudioInfo, ControllerInfo, DisplayInfo, Report, SystemInfo},
-    update::{CHANNEL, IS_PREVIEW, REPOSITORY},
+    update::CHANNEL,
 };
 use gpui::{ClipboardItem, Context};
 
@@ -20,7 +17,7 @@ use crate::{home::Console, i18n::{t, tf}, input::PadInfo};
 pub const FILE: &str = "diagnostico.txt";
 
 impl Console {
-    pub(crate) fn report_problem(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn export_report(&mut self, cx: &mut Context<Self>) {
         if self.report_busy { return self.show_toast(t("Aguarde, ainda estou trabalhando nisso."), cx); }
         self.report_busy = true;
         self.show_toast(t("Reunindo as informações do relatório…"), cx);
@@ -28,38 +25,34 @@ impl Console {
         let language = crate::i18n::code();
         cx.spawn(async move |this, cx| {
             let dir = data_dir.clone();
-            let (text, environment) = cx.background_executor().spawn(async move { gather(&config, &dir, &batteries, &pads, language) }).await;
-            let _ = this.update(cx, |c, cx| { c.report_busy = false; c.finish_report(text, environment, &data_dir, cx); });
+            let text = cx.background_executor().spawn(async move { gather(&config, &dir, &batteries, &pads, language) }).await;
+            let _ = this.update(cx, |c, cx| { c.report_busy = false; c.finish_report(text, &data_dir, cx); });
         }).detach();
     }
 
-    /// The report is ready: clipboard, file, the issue page, and a message that says where it went.
-    fn finish_report(&mut self, text: String, environment: String, data_dir: &Path, cx: &mut Context<Self>) {
+    /// This action has no browser or network side effects.
+    fn finish_report(&mut self, text: String, data_dir: &Path, cx: &mut Context<Self>) {
         cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
         let path = data_dir.join(FILE);
         // Windows' editors want CRLF
         let saved = std::fs::write(&path, text.replace('\n', "\r\n"));
-        let body = format!("{environment}\n\n{}\n\n\n{}\n", t("O que aconteceu:"), t("Cole aqui o relatório de diagnóstico (ele já está na área de transferência):"));
-        let url = diag::issue_url(REPOSITORY, if IS_PREVIEW { "[2.0 Beta] " } else { "[2.0] " }, &body);
-        // tests: CM2_NO_OPEN keeps the browser closed
-        if std::env::var_os("CM2_NO_OPEN").is_some() { crate::startup_log(&format!("relatório: página da issue não aberta (teste): {} caracteres", url.len())); } else { cm_platform::launch::open(&url); }
         if let Err(e) = saved {
             crate::startup_log(&format!("relatório: não foi possível salvar: {e}"));
             self.show_toast(t("Relatório copiado para a área de transferência. Não foi possível salvar o arquivo."), cx);
         } else {
             crate::startup_log(&format!("relatório: copiado e salvo em {}", path.display()));
-            self.show_toast(&tf("Relatório de diagnóstico copiado. Cole-o na página que abriu; ele também está salvo em {0}.", &[&path.display()]), cx);
+            self.show_toast(&tf("Diagnóstico copiado e salvo em {0}.", &[&path.display()]), cx);
         }
     }
 }
 
 /// Reads everything on a worker thread; each section that fails reads "unavailable" in the report.
-/// Returns the report and the environment lines for the issue.
-fn gather(config: &Config, data_dir: &Path, batteries: &[BatteryReading], pads: &[PadInfo], language: &str) -> (String, String) {
+/// The export stays on the user's machine.
+fn gather(config: &Config, data_dir: &Path, batteries: &[BatteryReading], pads: &[PadInfo], language: &str) -> String {
     let version = env!("CARGO_PKG_VERSION");
     let windows = cm_platform::describe_windows();
     let report = Report {
-        system: Some(SystemInfo { app_version: version.into(), channel: CHANNEL.into(), windows: windows.clone(), runtime: format!("Rust {}", std::env::consts::ARCH), language: language.into() }),
+        system: Some(SystemInfo { app_version: version.into(), channel: CHANNEL.into(), windows, runtime: format!("Rust {}", std::env::consts::ARCH), language: language.into() }),
         displays: cm_platform::displays::list_displays().ok().map(|list| list.iter()
             // screens Windows only remembers (no source) are noise, unless they are the ones Console Mode uses
             .filter(|d| d.active || !d.gdi_name.is_empty() || d.stable_id.eq_ignore_ascii_case(&config.focus_monitor) || config.hide_monitors.iter().any(|h| h.eq_ignore_ascii_case(&d.stable_id)))
@@ -101,8 +94,7 @@ fn gather(config: &Config, data_dir: &Path, batteries: &[BatteryReading], pads: 
         launches: Some(config.fullscreen_mode.clone()),
         log: read_log(data_dir),
     };
-    let environment = diag::environment(version, CHANNEL, &windows, std::env::consts::ARCH, language);
-    (diag::format(&report), environment)
+    diag::format(&report)
 }
 
 fn found(name: &str, path: Option<String>) -> AppInfo { AppInfo { name: name.into(), path, version: None } }

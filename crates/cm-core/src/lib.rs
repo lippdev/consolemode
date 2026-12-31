@@ -12,6 +12,7 @@ pub mod task_view_keys;
 pub mod tv;
 pub mod desktop_icons;
 pub mod diagnostics;
+pub mod feedback;
 pub mod game_profiles;
 pub mod helper_apps;
 pub mod pointer;

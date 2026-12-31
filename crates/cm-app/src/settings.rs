@@ -54,12 +54,15 @@ impl Value {
 pub const INTRO_STYLE_ROW: &str = "Estilo da abertura";
 pub const INTRO_SOUND_ROW: &str = "Som da abertura";
 pub const INTRO_PREVIEW_ROW: &str = "Ver a abertura";
-pub const SHOW_STEAM_GAMES: &str = "Mostrar jogos da Steam na Início";
+pub const SHOW_STEAM_GAMES: &str = "Mostrar jogos da Steam no Início";
+pub const WINDOW_SECTION: &str = "Janela e tema";
+pub const WINDOW_MODE: &str = "Modo de exibição";
 
 /// Hide the desktop icons during the session (1.7.1 #210).
 pub const HIDE_ICONS_ROW: &str = "Esconder os ícones da área de trabalho na sessão";
 /// Atualizações: look for a compatible update when the app opens (config `check_updates`).
 pub const CHECK_AT_START: &str = "Procurar atualizações ao abrir";
+pub(crate) const FEEDBACK_CATEGORY: &str = "Feedback e apoio";
 
 /// The list of choices open beside a row (PS5 style): `sel` is the choice under the focus.
 /// `screen`: the list is a screen's role on the Telas map (`row` is then the screen's index).
@@ -74,6 +77,27 @@ const MAP_H: f32 = 330.;
 pub struct Row { pub title: &'static str, pub desc: &'static str, pub value: Value }
 pub struct Section { pub title: &'static str, pub rows: Vec<Row> }
 pub struct Category { pub icon: char, pub title: &'static str, pub desc: &'static str, pub sections: Vec<Section> }
+
+/// The tour resolves source labels against the current menus, including rows
+/// inserted by hardware detection. Only an explicit jump moves the live focus.
+#[derive(Clone, Copy)]
+pub(crate) struct Destination {
+    pub category: Option<usize>,
+    pub section: usize,
+    pub row: usize,
+}
+
+impl Destination {
+    pub(crate) fn find(system: &[Category], session: &[Section], category: Option<&str>, section: &str, row: &str) -> Option<Self> {
+        let (category, sections) = if let Some(title) = category {
+            let i = system.iter().position(|c| c.title == title)?;
+            (Some(i), system[i].sections.as_slice())
+        } else { (None, session) };
+        let section = sections.iter().position(|s| s.title == section)?;
+        let row = sections[section].rows.iter().position(|r| r.title == row && r.value.is_interactive())?;
+        Some(Self { category, section, row })
+    }
+}
 
 fn r(title: &'static str, desc: &'static str, value: Value) -> Row { Row { title, desc, value } }
 fn choice(o: &[&'static str]) -> Value { Value::Choice(o.to_vec(), 0) }
@@ -136,13 +160,14 @@ pub fn system() -> Vec<Category> {
                 r("Volume", "", choice(&["60 %", "80 %", "100 %", "40 %", "20 %"])),
             ]},
         ]},
-        Category { icon: glyph::PALETTE, title: "Aparência", desc: "Tema, fundo do Início e animação de abertura.", sections: vec![
-            Section { title: "Tema", rows: vec![
+        Category { icon: glyph::PALETTE, title: "Aparência", desc: "Modo de exibição, tema, fundo e abertura.", sections: vec![
+            Section { title: WINDOW_SECTION, rows: vec![
+                r(WINDOW_MODE, "Use F11 para entrar ou sair da tela cheia.", crate::window_mode::choice()),
                 r("Tema", "", Value::Choice(cm_ui::THEMES.to_vec(), cm_ui::theme() as usize)),
             ]},
             Section { title: "Início", rows: vec![
                 r(SHOW_STEAM_GAMES, "Os jogos instalados aparecem depois dos iniciadores, com a arte da sua biblioteca.", Value::Toggle(false)),
-                r("Fundo da Início", "", choice(&["Arte do item em foco", "Só a cor do tema"])),
+                r("Fundo do Início", "", choice(&["Arte do item em foco", "Só a cor do tema"])),
                 r("Fundo de boas-vindas", "", choice(&["Aurora verde", "Só a cor do tema", "Meia-noite"])),
                 r("Animar fundo de boas-vindas", "", Value::Toggle(true)),
             ]},
@@ -184,6 +209,7 @@ pub fn system() -> Vec<Category> {
             Section { title: "Software", rows: vec![
                 r("Versão", "", Value::Info(env!("CARGO_PKG_VERSION"))),
                 r("Canal", "", Value::Info(if cm_core::update::IS_PREVIEW { n("Beta") } else { n("Estável") })),
+                r("Ver as novidades", "", Value::Link(None)),
                 r("Procurar atualização", "Só olha o GitHub quando você pede, e uma vez ao abrir o app se a opção abaixo estiver ligada.", Value::Link(None)),
                 r(CHECK_AT_START, "Avisa quando há uma nova versão. A instalação é manual.", Value::Toggle(true)),
             ]},
@@ -193,9 +219,23 @@ pub fn system() -> Vec<Category> {
                 r("Idioma", "", choice(&crate::i18n::LANGUAGES.map(|l| l.1))),
             ]},
         ]},
-        Category { icon: glyph::INFO, title: "Sobre", desc: "Licenças, registros e relatar um problema.", sections: vec![
+        Category { icon: glyph::FEEDBACK, title: FEEDBACK_CATEGORY, desc: "Relate um problema, sugira uma melhoria ou apoie o projeto.", sections: vec![
+            Section { title: "Feedback", rows: vec![
+                r("Relatar um problema", "Escolha um problema ou descreva o que aconteceu. Incluir eventos é opcional.", Value::Link(None)),
+                r("Sugerir uma melhoria", "Conte o que gostaria de fazer no Console Mode.", Value::Link(None)),
+            ]},
+            Section { title: "Apoie o projeto", rows: {
+                let mut rows = vec![r("Dar uma estrela no GitHub", "Abra o projeto e clique em Star para ajudar outras pessoas a encontrá-lo.", Value::Link(None))];
+                if crate::feedback::donation_url().is_some() {
+                    rows.push(r(n("Apoiar pelo Ko-fi"), n("Faça uma contribuição voluntária na página do criador."), Value::Link(None)));
+                }
+                rows
+            }},
+        ]},
+        Category { icon: glyph::INFO, title: "Sobre", desc: "Licenças, diagnóstico e registros.", sections: vec![
             Section { title: "Sobre", rows: vec![
                 r("Relatar um problema", "", Value::Link(None)),
+                r("Exportar diagnóstico", "Copia e salva um relatório local com dispositivos e registros recentes. Nada é enviado.", Value::Link(None)),
                 r("Abrir a pasta de registros", "", Value::Link(None)),
                 r("Licenças", "", Value::Link(None)),
             ]},
@@ -206,6 +246,7 @@ pub fn system() -> Vec<Category> {
 /// Where the controller is inside Sessão/Sistema.
 #[derive(Default)]
 pub struct Nav {
+    viewport: Option<gpui::Size<gpui::Pixels>>,
     focus_glide: Option<FocusGlide>,
     list_scroll: gpui::ScrollHandle,
     options_scroll: gpui::ScrollHandle,
@@ -229,6 +270,22 @@ struct FocusGlide {
 // Keep settings content above the fixed controller hints.
 const SETTINGS_BOTTOM: f32 = 120.;
 const SETTINGS_EDGE_FADE: f32 = 28.;
+
+impl Nav {
+    /// GPUI's minimal scroll includes the area behind the footer gradient.
+    fn reveal(&self, scroll: &gpui::ScrollHandle, index: usize) {
+        if let (Some(size), Some(item)) = (self.viewport, scroll.bounds_for_item(index)) {
+            let viewport = scroll.bounds();
+            let bottom = viewport.bottom() - Ui::for_viewport(size).u(SETTINGS_EDGE_FADE);
+            let mut offset = scroll.offset();
+            let top_limit = viewport.top() - item.top();
+            offset.y = offset.y.max(bottom - item.bottom()).min(top_limit);
+            scroll.set_offset(offset);
+        } else {
+            scroll.scroll_to_item(index);
+        }
+    }
+}
 
 impl Console {
     fn sections_mut(&mut self) -> Option<&mut Vec<Section>> {
@@ -254,7 +311,7 @@ impl Console {
             }
             self.animate_settings_selection(sel, self.nav.category_sel);
             self.nav.focus_glide = focus_glide(&self.nav.list_scroll, sel, self.nav.category_sel, self.nav.focus_glide.as_ref());
-            self.nav.list_scroll.scroll_to_item(self.nav.category_sel);
+            self.nav.reveal(&self.nav.list_scroll, self.nav.category_sel);
             self.sounds.play(Sound::Move);
             return cx.notify();
         }
@@ -290,6 +347,38 @@ impl Console {
         cx.notify();
     }
 
+    /// The scroll handles learn their new viewport during prepaint. Reveal the
+    /// focused item once after resizing without fighting subsequent wheel input.
+    fn settings_resized(&mut self, window: &mut gpui::Window, cx: &mut Context<Self>) {
+        let size = window.viewport_size();
+        let previous = self.nav.viewport.replace(size);
+        if previous == Some(size) || (previous.is_none() && !self.nav.right) { return; }
+        self.nav.focus_glide = None;
+        cx.on_next_frame(window, |app, _, cx| {
+            if app.tab == 0 { return; }
+            if app.tab == 2 && app.nav.category.is_none() {
+                app.nav.reveal(&app.nav.list_scroll, app.nav.category_sel);
+            } else {
+                app.nav.reveal(&app.nav.list_scroll, app.nav.section);
+                if app.nav.right { app.reveal_settings_option(); }
+            }
+            cx.notify();
+        });
+    }
+
+    pub(crate) fn focus_destination(&mut self, dest: Destination) {
+        self.tab = if dest.category.is_some() { 2 } else { 1 };
+        self.nav = Nav {
+            category: dest.category, category_sel: dest.category.unwrap_or_default(),
+            section: dest.section, row: dest.row, right: true, ..Default::default()
+        };
+        // The map represents two settings with one selectable tile per screen.
+        if self.map_on() && let Some(i) = self.telas_rows().iter().position(|&row| row == dest.row) {
+            self.nav.row = self.hardware.screens.len() + i;
+        }
+        self.reveal_settings_option();
+    }
+
     fn reveal_settings_option(&self) {
         let item = if self.map_on() {
             let screens = self.hardware.screens.len();
@@ -297,7 +386,7 @@ impl Console {
         } else {
             1 + self.nav.row
         };
-        self.nav.options_scroll.scroll_to_item(item);
+        self.nav.reveal(&self.nav.options_scroll, item);
     }
 
     fn animate_settings_selection(&mut self, previous: usize, next: usize) {
@@ -313,7 +402,7 @@ impl Console {
         } else if self.nav.section != section {
             self.nav.focus_glide = focus_glide(&self.nav.list_scroll, self.nav.section, section, self.nav.focus_glide.as_ref());
         }
-        self.nav.list_scroll.scroll_to_item(section);
+        self.nav.reveal(&self.nav.list_scroll, section);
         self.nav.options_scroll = gpui::ScrollHandle::new();
         self.nav.section = section;
         self.nav.row = 0;
@@ -520,11 +609,19 @@ impl Console {
             return self.tv_row_pressed(title, desc, cx);
         }
         if title == INTRO_PREVIEW_ROW { return self.preview_intro(cx); }
+        if title == WINDOW_MODE {
+            if let Value::Choice(_, i) = value { self.choose_window_mode(crate::window_mode::MODES[i].0, cx); }
+            return;
+        }
         if title == crate::wake::WAKE_ROW { return self.wake_row_pressed(cx); }
         match title {
-            // gathers a diagnostic report, copies and saves it, and opens a new issue on GitHub (the owner triages there)
-            "Relatar um problema" => return self.report_problem(cx),
-            "Abrir a pasta de registros" => { cm_platform::launch::open(&self.paths.data_dir.to_string_lossy()); return; }
+            "Ver as novidades" => return self.review_changes(cx),
+            "Relatar um problema" => return self.open_feedback(crate::feedback::Kind::Problem, cx),
+            "Sugerir uma melhoria" => return self.open_feedback(crate::feedback::Kind::Suggestion, cx),
+            "Exportar diagnóstico" => return self.export_report(cx),
+            "Dar uma estrela no GitHub" => return self.open_support(false, cx),
+            "Apoiar pelo Ko-fi" => return self.open_support(true, cx),
+            "Abrir a pasta de registros" => return self.open_logs_folder(cx),
             "Licenças" => {
                 // Display the shipped text even when Windows has no Markdown file association.
                 cx.spawn(async move |this, cx| {
@@ -546,7 +643,7 @@ impl Console {
             _ => {}
         }
         if title == crate::updates::CHECK_ROW { return self.update_row_pressed(cx); }
-        // Aparência → Tema changes the accent everywhere right away
+        // The accent changes everywhere right away.
         if title == "Tema" { if let Value::Choice(_, i) = value { cm_ui::set_theme(i as u8); } }
         if title == SHOW_STEAM_GAMES { if let Value::Toggle(on) = value { self.show_steam_games(on); } }
         if self.hardware.store(title, &value, &mut self.config) {
@@ -627,7 +724,8 @@ impl Console {
 
     // ───────────── views ─────────────
 
-    pub(crate) fn settings_view(&self, ui: &Ui, cx: &mut Context<Self>) -> Div {
+    pub(crate) fn settings_view(&mut self, ui: &Ui, window: &mut gpui::Window, cx: &mut Context<Self>) -> Div {
+        self.settings_resized(window, cx);
         let page = match (self.tab, self.nav.category) {
             (1, _) => self.two_pane(ui, cx, glyph::TUNE, None, t("Sessão"), &self.session),
             (2, None) => self.category_list(ui, cx),
@@ -768,13 +866,19 @@ impl Console {
     fn dropdown_view(&self, ui: &Ui, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         let (options, current, blocked) = self.dropdown_options()?;
         let sel = self.dropdown.as_ref()?.sel;
+        // Fit all ten native names in the available height with a full focus ring.
+        let languages = options.len() == crate::i18n::LANGUAGES.len()
+            && options.iter().zip(crate::i18n::LANGUAGES).all(|(option, (_, name))| *option == name);
         let items = options.iter().enumerate().map(|(k, o)| {
             let (focused, chosen, off) = (k == sel, k == current, blocked[k]);
             let ink = if focused { color::button_ink() } else if off { color::dim() } else { color::ink() };
-            let mut it = div().id(("choice", k)).flex().items_center().gap(ui.u(12.)).px(ui.u(18.)).py(ui.u(13.)).rounded(ui.u(10.))
+            let mut it = div().id(("choice", k)).flex().items_center().gap(ui.u(12.)).px(ui.u(18.)).rounded(ui.u(10.))
+                .py(ui.u(if languages { 9. } else { 13. }))
+                .when(languages, |el| el.flex_shrink_0().line_height(ui.u(32.)))
                 .text_size(ui.u(24.)).whitespace_nowrap().text_color(ink)
                 .child(div().w(ui.u(30.)).flex().items_center().children(chosen.then(|| ui.icon(glyph::CHECK, 26., if focused { color::button_ink() } else { color::accent() }))))
                 .child(SharedString::from(shown(o).into_owned()));
+            if languages && let Some(font) = crate::i18n::picker_font(o) { it = it.font(font); }
             if focused { it = it.bg(ui.focus_fill(1., 0.88)).shadow(ui.lift_sm()); } else if !off { it = it.hover(|s| s.bg(color::white(0.08))).cursor_pointer(); }
             it.on_click(cx.listener(move |this, _, _, cx| this.pick(k, cx)))
         }).collect::<Vec<_>>();
@@ -853,7 +957,12 @@ impl Console {
     pub(crate) fn settings_hints(&self) -> (Vec<(Pad, Glyph, &'static str)>, Vec<(Pad, Glyph, &'static str)>) {
         if self.shortcut_capture.is_some() { return (vec![(Pad::B, Glyph::Text("B"), t("Cancelar"))], vec![]); }
         if self.dropdown.is_some() { return (vec![(Pad::B, Glyph::Text("B"), t("Voltar"))], vec![(Pad::A, Glyph::Text("A"), t("Selecionar"))]); }
-        let a = if self.tab == 2 && self.nav.category.is_none() { t("Abrir") } else if self.nav.right { t("Mudar") } else { t("Entrar") };
+        let a = match (self.tab, self.nav.category, self.nav.right) {
+            (2, None, _) => t("Abrir"),
+            (2, Some(i), true) if self.system.get(i).is_some_and(|c| c.title == FEEDBACK_CATEGORY) => t("Abrir"),
+            (_, _, true) => t("Mudar"),
+            _ => t("Entrar"),
+        };
         (vec![(Pad::B, Glyph::Text("B"), t("Voltar"))], vec![(Pad::A, Glyph::Text("A"), a)])
     }
 }

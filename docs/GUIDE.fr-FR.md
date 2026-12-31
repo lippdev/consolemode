@@ -25,7 +25,7 @@ Le **raccourci de l'affichage des tâches** fait à la manette ce que fait Win +
 
 ## L'interface
 
-Console Mode a une seule interface, conçue comme celle d'une console : elle occupe tout l'écran et marche avec une manette Xbox ou PlayStation, la souris ou le clavier (cliquez sur un onglet ou utilisez Page précédente / Page suivante ; Entrée et Échap font office de A et B). À la première ouverture, une visite guidée passe par les onglets, les lanceurs, le bouton Jouer, les écrans, les réglages rapides et les raccourcis manette ; chaque étape avance seule une fois le temps de la lire écoulé (la barre sous la carte montre ce qu'il reste), **A** avance tout de suite, **B** la passe. Pour la revoir : **Système → Application → Tutoriel**. Pendant le chargement, l'application affiche une ouverture avec son logo et un son d'entrée ; n'importe quel bouton la passe, de temps en temps, par surprise, c'est une inspirée de la Xbox 360 ou de la PS4, avec le son de la console ; **Système → Application** choisit un style (ce qui met fin aux surprises), la montre tout de suite et désactive l'ouverture ou seulement son son.
+**Dans la version stable**, Console Mode a une seule interface, conçue comme celle d'une console : elle occupe tout l'écran et marche avec une manette Xbox ou PlayStation, la souris ou le clavier (cliquez sur un onglet ou utilisez Page précédente / Page suivante ; Entrée et Échap font office de A et B). À la première ouverture, une visite guidée passe par les onglets, les lanceurs, le bouton Jouer, les écrans, les réglages rapides et les raccourcis manette ; chaque étape avance seule une fois le temps de la lire écoulé (la barre sous la carte montre ce qu'il reste), **A** avance tout de suite, **B** la passe. Pour la revoir : **Système → Application → Tutoriel**. Pendant le chargement, l'application affiche une ouverture avec son logo et un son d'entrée ; n'importe quel bouton la passe, de temps en temps, par surprise, c'est une inspirée de la Xbox 360 ou de la PS4, avec le son de la console ; **Système → Application** choisit un style (ce qui met fin aux surprises), la montre tout de suite et désactive l'ouverture ou seulement son son.
 
 Dans **Système → Manette**, choisissez la disposition des boutons : **Automatique**, **Xbox** ou **PlayStation**. L'aperçu et les libellés des raccourcis suivent ce choix, qui est enregistré à la fermeture de l'application. Seuls les symboles affichés changent ; les entrées de la manette gardent leur correspondance actuelle.
 
@@ -42,6 +42,28 @@ Changer d'écran principal peut amener Windows à mélanger les icônes du burea
 **Réveiller le PC avec la manette** permet à l'adaptateur sans fil Xbox, au Bluetooth ou à une manette filaire de sortir le PC de la veille avec le bouton central de la manette. **Activer** demande l'autorisation d'administrateur à Windows et coche *Autoriser ce périphérique à sortir l'ordinateur du mode veille* sur ces périphériques. Un PC éteint ou en veille prolongée ne se réveille pas, et certains PC coupent le Bluetooth pendant la veille. Avec **Entrer à la connexion d'une manette**, le PC se réveille directement en mode console.
 
 Les **profils par jeu** donnent à chaque jeu Steam sa propre résolution, son HDR, sa limite de FPS et sa sortie audio. Pendant que le jeu tourne, ouvrez le menu de la session et choisissez **Profil du jeu → Enregistrer les réglages actuels pour…** : ce qu'utilise l'écran de jeu à ce moment-là est enregistré. La prochaine fois que ce jeu démarre pendant une session, Console Mode applique le profil et, quand le jeu se ferme, l'écran revient à son état précédent. Le jeu est détecté via Steam, qu'il soit lancé depuis Big Picture, Playnite ou l'application Xbox. Les profils enregistrés sont listés dans Système → À l'entrée en mode console → **Profils par jeu**, où vous pouvez les supprimer.
+
+## Visites guidées, langues et avis dans la bêta Windows
+
+Dans **Système → Langue**, choisissez parmi dix langues, dont 日本語, 한국어, 简体中文 et 繁體中文. Chaque variante du chinois dispose de sa propre traduction. Le changement est immédiat. Une mise à jour conserve la langue de votre profil.
+
+**À la première ouverture**, découvrez l’application à votre rythme en neuf étapes. Appuyez sur **A** ou Entrée pour avancer, sur **LB** ou la flèche gauche pour revenir en arrière, et sur **B** ou Échap pour passer la visite. Pour la revoir, sélectionnez **Bienvenue** dans l’accueil et appuyez sur **Y**.
+
+**Après une mise à jour depuis une bêta précédente**, la visite présente sept nouveautés et correctifs. Utilisez la croix directionnelle ou **LB/RB** pour naviguer. La touche **X** permet de passer de la visite au résumé illustré et inversement. Pendant la visite, **Y** vous amène au réglage présenté sans le modifier. Pour recommencer, ouvrez **Système → Mises à jour → Voir les nouveautés** et choisissez **Visite guidée**.
+
+Dans **Système → Apparence → Fenêtre et thème → Mode d’affichage**, choisissez **Fenêtré**, **Fenêtre agrandie** ou **Plein écran sans bordure**. Console Mode enregistre ce choix dans votre profil. **F11** permet de basculer entre le plein écran et le mode précédent sans modifier l’écran de jeu ni sa résolution.
+
+Dans **Système → Avis et soutien**, vous pouvez signaler un problème, proposer une amélioration ou ajouter une étoile au projet.
+
+L’invitation à soutenir le projet sur Ko-fi s’affiche une seule fois par profil, même si vous utilisiez déjà une version bêta. Elle apparaît juste après l’animation de démarrage, avant la visite guidée ou les nouveautés. Appuyez sur **A** ou **B** pour continuer sans ouvrir le navigateur. Pour faire un don, scannez le code QR ou appuyez sur **X**. L’invitation ne revient ni lors des mises à jour ni lorsque vous relancez la visite.
+
+Dans **Soutenir le projet**, sélectionnez **Soutenir sur Ko-fi** pour ouvrir [la page de lippdev](https://ko-fi.com/lippdev) dans votre navigateur. Les dons sont facultatifs.
+
+Choisissez l’un des 12 problèmes courants, décrivez la situation ou faites les deux. Avec une manette, sélectionnez un problème et appuyez sur **A** pour continuer sans clavier. Pour **Autre problème** et les suggestions, saisissez un message de 2 000 caractères maximum. **Entrée** passe à la ligne et **Tab** au champ suivant. Si le texte est trop long pour le lien, choisissez **Copier le texte et continuer**, puis collez-le dans le brouillon sur GitHub.
+
+Le brouillon indique la version de l’application, le numéro de build de Windows s’il est disponible, l’architecture du processeur et la langue. **Inclure les événements récents** est désactivé à chaque nouveau signalement. Si vous activez cette option, l’application ajoute automatiquement jusqu’à cinq codes d’événement avec leur heure, sans chemin, lien ni nom d’appareil.
+
+Vérifiez le contenu avant de poursuivre sur GitHub. Vous pourrez encore modifier ou abandonner le brouillon. Une fois publié, le signalement est public. **Système → À propos → Exporter le diagnostic** copie et enregistre sur votre PC un rapport plus détaillé. Vérifiez ce fichier avant de le partager.
 
 ## Automatisation de la session
 

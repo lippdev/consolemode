@@ -18,6 +18,18 @@ Consulte [a avaliação de prontidão](PRONTIDAO.md) antes de escolher uma vers�
 
 A instalação principal preserva AppId, pasta, executável `ConsoleMode.exe`, protocolo e integração com a inicialização da 1.7.1. O perfil existente de `%LOCALAPPDATA%\ConsoleMode2` tem prioridade. Só a ausência de `config.json` permite importar uma cópia de `%LOCALAPPDATA%\ConsoleMode\config.json`. Para voltar, encerre a sessão, guarde os dois perfis, desinstale a 2.0 e reinstale a 1.7.1. Mudanças feitas na 2.0 ficam no perfil dela. Reconfira a inicialização, os atalhos e o protocolo depois da reinstalação.
 
+## Novidades na primeira abertura
+
+Antes de compilar uma versão, inclua a seção `## [VERSÃO]` correspondente em `CHANGELOG.md` e `CHANGELOG.en-US.md`. Coloque primeiro os destaques em tópicos curtos. O app inclui as notas locais no executável e procura a seção exata da versão instalada. O texto de `Unreleased` e as notas salvas para outra versão ficam de fora.
+
+Para um resumo com ícones próprios em todos os idiomas, siga o exemplo da Beta 5 em [whats_new.rs](../../crates/cm-app/src/whats_new.rs) e traduza os destaques nos catálogos. Em versões sem esse resumo, o app usa até 12 itens da seção publicada ou das notas salvas em `whatsnew.json` pelo atualizador. O arquivo local fica disponível para rever a versão em **Sistema → Atualizações → Ver as novidades**. A página externa usa a tag do repositório oficial.
+
+Na Beta 5, `lastRunVersion` identifica quem veio de uma beta anterior da mesma versão. O canal de pré-lançamentos da 1.7, por si só, não indica que o perfil já usou a 2.0. Para oferecer o tour em outra beta, associe um destino de [update_tour.rs](../../crates/cm-app/src/update_tour.rs) a cada destaque da nova versão. Sem esse mapeamento, a atualização abre o resumo.
+
+Confira o convite do Ko-fi em perfis novos e antigos sem `supportInviteShown`. Ele deve aparecer uma única vez após a animação, antes do tour ou das novidades. Fechar o app no convite deve preservar o tour ou as novidades para a próxima abertura.
+
+Confira o tour completo num perfil novo e as novidades num perfil da beta anterior. Reabra o app depois de concluir ou pular. A apresentação automática deve aguardar a janela em primeiro plano e aparecer uma vez. Confira também a instalação manual sem acesso à rede.
+
 ## Arquivos e integridade
 
 - Distribua apenas **ConsoleMode-Setup-x64.exe** e **ConsoleMode-Setup-x64.exe.sha256**. O instalador paralelo continua disponível para o ensaio de atualização da Alpha 2 no CI.

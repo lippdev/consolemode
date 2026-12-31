@@ -29,7 +29,7 @@ The **Task View shortcut** does from the controller what Win + Tab does: it open
 
 ## The interface
 
-Console Mode has one interface, made like a console's: it fills the screen and works with an Xbox or PlayStation controller, the mouse or the keyboard (click a tab or use Page Up / Page Down; Enter and Esc work as A and B). The first time you open it, a guided tour walks through the tabs, the launchers, the play button, the screens, the quick settings and the controller shortcuts; each stop moves on by itself once there has been time to read it (the bar under the card shows how long is left), **A** goes on at once, **B** skips it. To see it again: **System → App → Tutorial**. While the app loads it shows an opening with its logo and an entrance sound; any button skips it, now and then it is, as a surprise, one inspired by the Xbox 360 or the PS4, with that console's sound; **System → App** picks a style (which ends the surprises), plays it right away, and turns it off, or just its sound.
+**In the stable release**, Console Mode has one interface, made like a console's: it fills the screen and works with an Xbox or PlayStation controller, the mouse or the keyboard (click a tab or use Page Up / Page Down; Enter and Esc work as A and B). The first time you open it, a guided tour walks through the tabs, the launchers, the play button, the screens, the quick settings and the controller shortcuts; each stop moves on by itself once there has been time to read it (the bar under the card shows how long is left), **A** goes on at once, **B** skips it. To see it again: **System → App → Tutorial**. While the app loads it shows an opening with its logo and an entrance sound; any button skips it, now and then it is, as a surprise, one inspired by the Xbox 360 or the PS4, with that console's sound; **System → App** picks a style (which ends the surprises), plays it right away, and turns it off, or just its sound.
 
 **Home** puts your launchers in a row at the top (Steam Big Picture, Playnite, Xbox mode): **A** on one picks what opens, and **Play now** below starts it. The **+** tile at the end adds an app of your own; on one of those, **☰** (OPTIONS on PlayStation) or a right click opens its menu, with **Remove from Home**. The line under the name says where you will play and what changes (audio, resolution, FPS, HDR, VRR); the round button next to Play now opens **Session**, with the screens and quick settings.
 
@@ -50,6 +50,28 @@ Changing the main display can make Windows reshuffle the desktop icons. **Put de
 **Wake the PC with the controller** lets the Xbox Wireless Adapter, the Bluetooth radio or a wired controller wake the PC from sleep with the controller's center button. **Turn on** asks Windows for administrator permission and ticks *Allow this device to wake the computer* on those devices. It can't wake a PC that is shut down or hibernating, and some PCs cut power to Bluetooth while asleep. Together with **Enter when a controller connects**, the PC wakes straight into console mode.
 
 **Per-game profiles** give each Steam game its own resolution, HDR, FPS limit and audio output. With the game running, open the session menu and pick **Game profile → Save the current settings for…**: whatever the game screen uses at that moment is saved. Next time that game starts during a session, Console Mode applies it, and when the game closes the screen goes back to how it was. The game is detected from Steam, whether it was opened from Big Picture, Playnite or the Xbox app. The saved profiles are listed in System → When entering console mode → **Per-game profiles**, where you can delete them.
+
+## Tours, languages and feedback in the Windows beta
+
+Choose **System → Language** to switch immediately. The ten choices include 日本語, 한국어, 简体中文 and 繁體中文. The last two have separate translations. An existing profile keeps its language when you update.
+
+**First launch.** Explore the app at your own pace in nine steps. Press **A** or Enter to continue, **LB** or the left arrow to go back, and **B** or Esc to skip. To replay the tour, select **Welcome** on Home and press **Y**.
+
+**Upgrading from an earlier beta.** The update tour covers seven features and fixes. Use the D-pad or **LB/RB** to navigate. Press **X** to switch between the tour and the illustrated summary. During the tour, **Y** takes you to the featured setting without changing it. To replay, open **System → Updates → See what's new** and choose **Guided tour**.
+
+Under **System → Appearance → Window and theme → Display mode**, choose **Windowed**, **Maximized** or **Borderless fullscreen**. Console Mode saves this choice in your profile. **F11** switches between fullscreen and the previous window mode without changing the game display or its resolution.
+
+Open **System → Feedback and support** to report a problem, suggest an improvement or visit the project to leave a star.
+
+Each profile, including existing beta profiles, sees a Ko-fi invitation once, right after the opening animation and before the tour or release notes. Press **A** or **B** to continue without opening a browser. To support the project, scan the QR code or press **X**. Replaying the tour or updating the app won’t bring the invitation back.
+
+In **Support the project**, choose **Support me on Ko-fi** to open [lippdev’s page](https://ko-fi.com/lippdev) in your browser. Donations are optional.
+
+Choose one of 12 common problems, describe what happened, or do both. With a controller, pick a problem and press **A** to continue without a keyboard. **Another problem** and suggestions require a message of up to 2,000 characters. Press **Enter** for a new line and **Tab** to move on. If the text is too long for the link, choose **Copy text and continue**, then paste it into the draft on GitHub.
+
+A draft shows the app version, Windows build when available, processor architecture and language. **Include recent events** is off by default for every problem report. It adds up to five timestamps and event codes automatically, without paths, links or device names.
+
+Review the draft before continuing to GitHub. You can still edit or discard it there. Publishing makes the report public. **System → About → Export diagnostics** copies and saves a separate report with more detail on your PC. Review that file before sharing it.
 
 ## Session automation in 2.0 Beta 4
 

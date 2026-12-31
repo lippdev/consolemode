@@ -228,6 +228,7 @@ pub mod glyph {
     pub const SYSTEM_UPDATE: char = '\u{f2cd}';
     pub const TRANSLATE: char = '\u{e8e2}';
     pub const INFO: char = '\u{e88e}';
+    pub const FEEDBACK: char = '\u{e0b7}';
     pub const CHECK: char = '\u{e5ca}';
     pub const EXPAND_MORE: char = '\u{e5cf}';
     pub const EXPAND_LESS: char = '\u{e5ce}';

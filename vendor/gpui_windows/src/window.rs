@@ -317,7 +317,14 @@ impl WindowsWindowInner {
                     cx,
                     cy,
                 } = match this.state.fullscreen.take() {
-                    Some(state) => state,
+                    Some(mut state) => {
+                        // Console Mode may have returned to the tray while this
+                        // asynchronous restore was queued. Restoring the old
+                        // WS_VISIBLE bit would show the window again.
+                        let current = WINDOW_STYLE(unsafe { get_window_long(this.hwnd, GWL_STYLE) } as _);
+                        state.style = (state.style & !WS_VISIBLE) | (current & WS_VISIBLE);
+                        state
+                    }
                     None => {
                         let (window_bounds, _) = this.state.calculate_window_bounds();
                         this.state.fullscreen_restore_bounds.set(window_bounds);
@@ -961,7 +968,8 @@ impl PlatformWindow for WindowsWindow {
     }
 
     fn toggle_fullscreen(&self) {
-        if unsafe { IsWindowVisible(self.0.hwnd).as_bool() } {
+        // A hidden, already-created guide may still need to leave fullscreen.
+        if self.state.is_fullscreen() || unsafe { IsWindowVisible(self.0.hwnd).as_bool() } {
             self.0.toggle_fullscreen();
         } else if let Some(mut status) = self.state.initial_placement.take() {
             status.state = WindowOpenState::Fullscreen;

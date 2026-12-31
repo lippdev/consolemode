@@ -275,6 +275,14 @@ impl Drop for Pipe {
     }
 }
 
+/// Only an interactive installation writes this value. The parallel build
+/// and the primary installation have separate Inno Setup identities.
+pub fn installer_language() -> Option<String> {
+    use winreg::{RegKey, enums::HKEY_CURRENT_USER};
+    let name = format!("{}Language", control::run_value());
+    RegKey::predef(HKEY_CURRENT_USER).open_subkey(r"Software\ConsoleMode2").ok()?.get_value(name).ok()
+}
+
 pub fn startup_enabled() -> bool {
     use winreg::{RegKey, enums::*};
     RegKey::predef(HKEY_CURRENT_USER).open_subkey(control::RUN_KEY)
@@ -362,11 +370,28 @@ pub fn hide_window(w: &gpui::Window) {
 pub fn show_window(w: &gpui::Window) {
     if let Some(h) = super::windows_os::hwnd(w) {
         unsafe {
-            let _ = ShowWindow(h, SW_SHOW);
-            let _ = ShowWindow(h, SW_RESTORE);
+            // SW_RESTORE also unmaximizes a visible window on every --show.
+            if !IsWindowVisible(h).as_bool() {
+                let _ = ShowWindow(h, SW_SHOW);
+                // GPUI defers the initial placement of a tray launch until activation.
+                w.activate_window();
+            }
+            if IsIconic(h).as_bool() { let _ = ShowWindow(h, SW_RESTORE); }
         }
     }
     super::force_foreground(w);
+}
+
+pub fn window_on_desktop(w: &gpui::Window) -> bool {
+    super::windows_os::hwnd(w).is_some_and(|h| unsafe { IsWindowVisible(h).as_bool() && !IsIconic(h).as_bool() })
+}
+
+/// GPUI's Windows zoom operation only maximizes. Post the inverse without
+/// running a nested resize inside the current input handler.
+pub fn unmaximize(w: &gpui::Window) {
+    if let Some(h) = super::windows_os::hwnd(w) {
+        unsafe { let _ = ShowWindowAsync(h, SW_RESTORE); }
+    }
 }
 pub fn set_window_icon(w: &gpui::Window) {
     if let Some(h) = super::windows_os::hwnd(w) {

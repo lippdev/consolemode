@@ -29,7 +29,7 @@ O **atalho da visão de tarefas** faz pelo controle o que o Win + Tab faz: abre 
 
 ## A interface
 
-O Console Mode tem uma interface só, feita como a de um console: ocupa a tela toda e funciona com controle Xbox ou PlayStation, mouse ou teclado (clique numa aba ou use Page Up / Page Down; Enter e Esc fazem o papel de A e B). Na primeira vez que você abre, um tour guiado passa pelas abas, pelos iniciadores, pelo botão de jogar, pelas telas, pelos ajustes rápidos e pelos atalhos do controle; cada parada avança sozinha depois do tempo de ler (a barra embaixo do cartão mostra quanto falta), **A** avança na hora e **B** pula. Para ver de novo: **Sistema → App → Tutorial**. Enquanto carrega, o app mostra uma abertura com o logo e um som de entrada; qualquer botão pula, de vez em quando, de surpresa, vem uma inspirada no Xbox 360 ou no PS4, com o som do console; **Sistema → App** escolhe um estilo (o que acaba com as surpresas), mostra a abertura na hora e desliga a abertura ou só o som.
+**Na versão estável**, o Console Mode tem uma interface só, feita como a de um console: ocupa a tela toda e funciona com controle Xbox ou PlayStation, mouse ou teclado (clique numa aba ou use Page Up / Page Down; Enter e Esc fazem o papel de A e B). Na primeira vez que você abre, um tour guiado passa pelas abas, pelos iniciadores, pelo botão de jogar, pelas telas, pelos ajustes rápidos e pelos atalhos do controle; cada parada avança sozinha depois do tempo de ler (a barra embaixo do cartão mostra quanto falta), **A** avança na hora e **B** pula. Para ver de novo: **Sistema → App → Tutorial**. Enquanto carrega, o app mostra uma abertura com o logo e um som de entrada; qualquer botão pula, de vez em quando, de surpresa, vem uma inspirada no Xbox 360 ou no PS4, com o som do console; **Sistema → App** escolhe um estilo (o que acaba com as surpresas), mostra a abertura na hora e desliga a abertura ou só o som.
 
 O **Início** mostra os seus iniciadores numa fileira no topo (Steam Big Picture, Playnite, modo Xbox): **A** num deles escolhe o que abre, e **Jogar agora** logo abaixo começa. O bloco **+** no fim adiciona um aplicativo seu; num deles, **☰** (OPTIONS no PlayStation) ou o botão direito do mouse abre o menu dele, com **Remover da Início**. A linha embaixo do nome diz onde você vai jogar e o que muda (áudio, resolução, FPS, HDR, VRR); o botão redondo ao lado de Jogar agora abre a **Sessão**, com as telas e os ajustes rápidos.
 
@@ -50,6 +50,28 @@ Trocar a tela principal pode fazer o Windows embaralhar os ícones da área de t
 **Acordar o PC pelo controle** deixa o adaptador sem fio Xbox, o Bluetooth ou o controle no cabo acordarem o PC da suspensão pelo botão central do controle. **Ativar** pede permissão de administrador ao Windows e marca *Permitir que este dispositivo ative o computador* nesses dispositivos. Não acorda o PC desligado ou em hibernação, e alguns PCs cortam a energia do Bluetooth ao suspender. Junto com **Entrar ao conectar um controle**, o PC já acorda no modo console.
 
 **Perfis por jogo** dão a cada jogo da Steam sua própria resolução, HDR, limite de FPS e saída de áudio. Com o jogo rodando, abra o menu da sessão e escolha **Perfil do jogo → Salvar os ajustes atuais para…**: o que a tela de jogo usa naquele momento fica salvo. Da próxima vez que esse jogo abrir durante uma sessão, o Console Mode aplica o perfil e, quando o jogo fecha, a tela volta a ser como era. O jogo é detectado pela Steam, seja ele aberto pelo Big Picture, pelo Playnite ou pelo app Xbox. Os perfis salvos ficam em Sistema → Ao entrar no modo console → **Perfis por jogo**, onde dá para apagá-los.
+
+## Tours, idiomas e feedback na beta do Windows
+
+Abra **Sistema → Idioma** para trocar na hora. As dez opções incluem 日本語, 한국어, 简体中文 e 繁體中文. As duas variantes do chinês têm traduções próprias. Quem atualiza mantém o idioma do perfil.
+
+**Primeiro acesso.** O tour completo apresenta o app em nove etapas, no seu ritmo. Use **A** ou Enter para avançar, **LB** ou a seta para a esquerda para voltar e **B** ou Esc para pular. Para rever, selecione **Boas-vindas** no Início e pressione **Y**.
+
+**Atualização de uma beta anterior.** O tour das novidades apresenta sete mudanças e correções. Use o direcional ou **LB/RB** para navegar. **X** alterna entre o tour e o resumo ilustrado. No tour, **Y** leva à opção apresentada sem mudar seu valor. Para rever, abra **Sistema → Atualizações → Ver as novidades** e escolha **Tour guiado**.
+
+Em **Sistema → Aparência → Janela e tema → Modo de exibição**, escolha **Janela**, **Maximizado** ou **Tela cheia sem bordas**. A opção vale para o Console Mode e fica salva no perfil. **F11** alterna entre a tela cheia e o modo anterior, sem mudar o monitor ou a resolução do jogo.
+
+Em **Sistema → Feedback e apoio**, você pode relatar um problema, sugerir uma melhoria ou abrir o projeto para deixar uma estrela.
+
+Na primeira abertura de cada perfil, inclusive de quem já usava uma beta, o convite do Ko-fi aparece uma vez, logo após a animação e antes do tour ou das novidades. Use **A** ou **B** para continuar sem abrir o navegador. Se quiser apoiar o projeto, leia o QR Code com o celular ou pressione **X**. Rever o tour ou atualizar o app não repete o convite.
+
+Em **Apoie o projeto**, selecione **Apoiar pelo Ko-fi** para abrir a [página de lippdev](https://ko-fi.com/lippdev) no navegador. A contribuição é opcional.
+
+Escolha um dos 12 problemas comuns, escreva uma descrição ou faça as duas coisas. Quem usa controle pode escolher um problema e continuar com **A**, sem teclado. Em **Outro problema** e nas sugestões, escreva uma mensagem de até 2.000 caracteres. Use **Enter** para mudar de linha e **Tab** para avançar. Se o texto for longo demais para o link, escolha **Copiar texto e continuar** e cole a mensagem no rascunho do GitHub.
+
+A prévia mostra a versão do app, a compilação do Windows quando disponível, a arquitetura e o idioma. **Incluir eventos recentes** começa desligado em cada relato de problema. Ao ligar, o app acrescenta automaticamente até cinco horários e códigos de evento, sem caminhos, links nem nomes de dispositivos.
+
+Revise os dados antes de continuar no GitHub. Você ainda pode editar ou descartar o rascunho. Ao publicar, o relato se torna público. **Sistema → Sobre → Exportar diagnóstico** copia e salva no PC um relatório separado com mais detalhes. Confira o conteúdo antes de compartilhar o arquivo.
 
 ## Automação de sessão na 2.0 Beta 4
 

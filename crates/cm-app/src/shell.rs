@@ -152,7 +152,6 @@ pub fn attach(
         let (_pipe, _legacy, tray) = (pipe, legacy, tray);
         let mut initial = (command != Command::Show || !hidden).then_some(command);
         let mut exiting = false;
-        let mut menu_fullscreen = None;
         let mut fse_seen_active = false;
         let mut home_due: Option<std::time::Instant> = None;
         let mut restore_home = false;
@@ -160,9 +159,9 @@ pub fn attach(
         let mut entry_deadline: Option<std::time::Instant> = None;
         let mut return_deadline: Option<std::time::Instant> = None;
         loop {
-            // quick while something is due (the menu going full screen, quitting), slower at rest:
+            // Quick at startup and while quitting, slower at rest:
             // a tray click or a command through the pipe still answers within a quarter of a second
-            let pace = if menu_fullscreen.is_some() || exiting || initial.is_some() { 30 } else { 250 };
+            let pace = if exiting || initial.is_some() { 30 } else { 250 };
             cx.background_executor()
                 .timer(Duration::from_millis(pace))
                 .await;
@@ -238,16 +237,6 @@ pub fn attach(
                     restore_home = false;
                 }
             }
-            if menu_fullscreen.is_some_and(|due| std::time::Instant::now() >= due) {
-                if console.read_with(cx, |c, _| {
-                    matches!(c.view, crate::home::View::Guide { .. })
-                }) {
-                    let _ = cx.update_window(window.into(), |_, w, _| {
-                        crate::stage::over_game_fullscreen(w)
-                    });
-                }
-                menu_fullscreen = None;
-            }
             let mut pending: Vec<_> = requests
                 .try_iter()
                 .map(|r| (r.command, Some(r.response), r.legacy))
@@ -283,7 +272,7 @@ pub fn attach(
                 let duplicate_start = matches!(command, Some(Command::Start | Command::StartDefault)) && console.read_with(cx, |c, _| c.running.is_some());
                 let needs_front = !duplicate_start && !launcher_owns_home && matches!(
                     command,
-                    Some(Command::Show | Command::GamingHome | Command::Start | Command::StartDefault | Command::Menu)
+                    Some(Command::Show | Command::GamingHome | Command::Start | Command::StartDefault)
                 );
                 console.update(cx, |c, cx| {
                     match command {
@@ -300,11 +289,8 @@ pub fn attach(
                                 let _ = r.commands.send(crate::engine::Command::Stop);
                             }
                         }
-                        Some(Command::Menu) => {
-                            c.open_guide(cx);
-                            menu_fullscreen =
-                                Some(std::time::Instant::now() + Duration::from_millis(150));
-                        }
+                        // open_guide owns both activation and the deferred fullscreen transition.
+                        Some(Command::Menu) => c.open_guide(cx),
                         _ => {}
                     }
                     if needs_front {
@@ -324,9 +310,6 @@ pub fn attach(
                     let _ = cx.update_window(window.into(), |_, w, _| {
                         native::show_window(w);
                         if command == Some(Command::GamingHome) { crate::stage::gaming_home(w); }
-                        if menu_fullscreen.is_some() {
-                            crate::stage::over_game(w);
-                        }
                     });
                 }
             }

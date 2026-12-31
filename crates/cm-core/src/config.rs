@@ -17,6 +17,17 @@ use serde_json::{Map, Value};
 /// The 1.7 version number for "monitor fields hold stable ids" (ConfigService.CurrentVersion).
 pub const VERSION: u32 = 2;
 
+/// The Console Mode window, independent of the game launcher and its display settings.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum WindowMode {
+    Maximized,
+    Fullscreen,
+    #[default]
+    #[serde(other)]
+    Windowed,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DisplayMode {
     pub width: u32,
@@ -142,6 +153,9 @@ pub struct Config {
     /// Alpha shell preferences never inherit 1.7 startup integration.
     pub start_with_windows: bool,
     pub start_in_tray: bool,
+    pub window_mode: WindowMode,
+    /// Which state F11 returns to, even after reopening in fullscreen.
+    pub window_restore_maximized: bool,
     /// Hide after a clean restore only. Independent of startup and the legacy minimize setting.
     pub tray_after_session: bool,
     pub confirm_every_session: bool,
@@ -172,6 +186,9 @@ pub struct Config {
     pub imported_from: String,
     /// 2.0's first-run tour was finished or skipped.
     pub tour_done: bool,
+    /// The optional support invitation was shown on this profile, across all releases.
+    /// A completed tour on an older version is not proof of seeing the invitation.
+    pub support_invite_shown: bool,
     /// The session menu's tour (1.7 SessionMenuTourDone): offered the first time the menu opens.
     pub session_menu_tour_done: bool,
     /// The version that ran last, to tell the first start after an update ("what's new", see `release_notes`).
@@ -233,6 +250,8 @@ impl Default for Config {
             auto_start_on_controller: false,
             start_with_windows: false,
             start_in_tray: false,
+            window_mode: WindowMode::Windowed,
+            window_restore_maximized: false,
             tray_after_session: false,
             confirm_every_session: false,
             show_item_art: true,
@@ -252,6 +271,7 @@ impl Default for Config {
             controller_mouse_speed: "medium".into(),
             imported_from: String::new(),
             tour_done: false,
+            support_invite_shown: false,
             session_menu_tour_done: false,
             last_run_version: String::new(),
             intro_animation: true,
@@ -265,6 +285,21 @@ impl Default for Config {
 }
 
 impl Config {
+    pub fn set_window_mode(&mut self, mode: WindowMode) {
+        if self.window_mode != mode {
+            self.window_restore_maximized = mode == WindowMode::Fullscreen && self.window_mode == WindowMode::Maximized;
+            self.window_mode = mode;
+        }
+    }
+
+    pub fn windowed_mode(&self) -> WindowMode {
+        if self.window_mode == WindowMode::Maximized || (self.window_mode == WindowMode::Fullscreen && self.window_restore_maximized) {
+            WindowMode::Maximized
+        } else {
+            WindowMode::Windowed
+        }
+    }
+
     pub fn from_json(text: &str) -> Result<Self, serde_json::Error> {
         // A UTF-8 BOM (Windows editors) is not JSON
         serde_json::from_str(text.trim_start_matches('\u{feff}'))
@@ -389,6 +424,36 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn older_profiles_open_windowed_without_changing_the_launcher_or_monitor() {
+        for json in [r#"{"fullscreenMode":"playnite","focusMonitor":"TV"}"#,
+            r#"{"windowMode":"future","fullscreenMode":"playnite","focusMonitor":"TV"}"#] {
+            let mut c = Config::from_json(json).unwrap();
+            assert_eq!(c.window_mode, WindowMode::Windowed);
+            c.set_window_mode(WindowMode::Fullscreen);
+            let reloaded = Config::from_json(&c.to_json()).unwrap();
+            assert_eq!(reloaded.windowed_mode(), WindowMode::Windowed);
+            assert_eq!(reloaded.fullscreen_mode, "playnite");
+            assert_eq!(reloaded.focus_monitor, "TV");
+            assert!(!reloaded.gaming_home_on_open);
+        }
+    }
+
+    #[test]
+    fn fullscreen_remembers_which_window_state_to_restore_across_restarts() {
+        let mut c = Config::default();
+        for mode in [WindowMode::Maximized, WindowMode::Windowed] {
+            c.set_window_mode(mode);
+            c = Config::from_json(&c.to_json()).unwrap();
+            assert_eq!(c.window_mode, mode);
+            c.set_window_mode(WindowMode::Fullscreen);
+            c.set_window_mode(WindowMode::Fullscreen);
+            c = Config::from_json(&c.to_json()).unwrap();
+            assert_eq!(c.window_mode, WindowMode::Fullscreen);
+            assert_eq!(c.windowed_mode(), mode);
+        }
+    }
 
     fn mode(width: u32, height: u32, frequency: u32) -> DisplayMode { DisplayMode { width, height, frequency } }
 

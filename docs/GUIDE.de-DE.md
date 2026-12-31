@@ -25,7 +25,7 @@ Die **Tastenkombination für „Aktive Anwendungen“** macht mit dem Controller
 
 ## Die Oberfläche
 
-Console Mode hat eine einzige Oberfläche, gestaltet wie die einer Konsole: Sie füllt den Bildschirm und funktioniert mit einem Xbox- oder PlayStation-Controller, der Maus oder der Tastatur (klicke auf eine Registerkarte oder nutze Bild auf / Bild ab; Eingabe und Esc wirken wie A und B). Beim ersten Öffnen führt dich eine Tour durch die Registerkarten, die Launcher, die Spielen-Schaltfläche, die Bildschirme, die Schnelleinstellungen und die Controller-Tastenkombinationen; jeder Schritt geht von selbst weiter, sobald Zeit zum Lesen war (der Balken unter der Karte zeigt, wie lange noch), **A** geht sofort weiter, **B** überspringt sie. Um sie erneut zu sehen: **System → App → Tutorial**. Während die App lädt, zeigt sie ein Intro mit dem Logo und einem Startsound; jede Taste überspringt es, ab und zu kommt als Überraschung eines im Stil der Xbox 360 oder der PS4 mit dem Sound der Konsole; unter **System → App** wählst du einen Stil (damit enden die Überraschungen), siehst es sofort an und schaltest das Intro oder nur seinen Sound aus.
+**In der stabilen Version** hat Console Mode eine einzige Oberfläche, gestaltet wie die einer Konsole: Sie füllt den Bildschirm und funktioniert mit einem Xbox- oder PlayStation-Controller, der Maus oder der Tastatur (klicke auf eine Registerkarte oder nutze Bild auf / Bild ab; Eingabe und Esc wirken wie A und B). Beim ersten Öffnen führt dich eine Tour durch die Registerkarten, die Launcher, die Spielen-Schaltfläche, die Bildschirme, die Schnelleinstellungen und die Controller-Tastenkombinationen; jeder Schritt geht von selbst weiter, sobald Zeit zum Lesen war (der Balken unter der Karte zeigt, wie lange noch), **A** geht sofort weiter, **B** überspringt sie. Um sie erneut zu sehen: **System → App → Tutorial**. Während die App lädt, zeigt sie ein Intro mit dem Logo und einem Startsound; jede Taste überspringt es, ab und zu kommt als Überraschung eines im Stil der Xbox 360 oder der PS4 mit dem Sound der Konsole; unter **System → App** wählst du einen Stil (damit enden die Überraschungen), siehst es sofort an und schaltest das Intro oder nur seinen Sound aus.
 
 Unter **System → Controller** wählst du das Tastenlayout: **Automatisch**, **Xbox** oder **PlayStation**. Vorschau und Tastenbeschriftungen richten sich nach dieser Wahl, die beim Schließen der App gespeichert wird. Das ändert nur die angezeigten Symbole; die Eingaben des Controllers behalten ihre bisherige Belegung.
 
@@ -42,6 +42,28 @@ Ein Wechsel des Hauptbildschirms kann Windows dazu bringen, die Desktopsymbole n
 **PC mit dem Controller aufwecken** erlaubt dem Xbox Wireless Adapter, Bluetooth oder einem Controller am Kabel, den PC mit der mittleren Taste des Controllers aus dem Energiesparmodus zu wecken. **Einschalten** fragt Windows nach Administratorrechten und aktiviert bei diesen Geräten *Gerät kann den Computer aus dem Ruhezustand aktivieren*. Ein ausgeschalteter PC oder einer im Ruhezustand wacht nicht auf, und manche PCs schalten Bluetooth im Energiesparmodus ab. Zusammen mit **Beim Verbinden eines Controllers starten** wacht der PC direkt im Konsolenmodus auf.
 
 **Profile pro Spiel** geben jedem Steam-Spiel eine eigene Auflösung, HDR, ein FPS-Limit und eine Audioausgabe. Öffne bei laufendem Spiel das Sitzungsmenü und wähle **Spielprofil → Aktuelle Einstellungen für … speichern**: Gespeichert wird, was der Spielbildschirm in diesem Moment nutzt. Wenn das Spiel das nächste Mal während einer Sitzung startet, wendet Console Mode das Profil an, und beim Schließen kehrt der Bildschirm in den vorherigen Zustand zurück. Das Spiel wird über Steam erkannt, egal ob es aus Big Picture, Playnite oder der Xbox-App gestartet wurde. Die gespeicherten Profile stehen unter System → Beim Starten des Konsolenmodus → **Profile pro Spiel** und lassen sich dort löschen.
+
+## Rundgänge, Sprachen und Feedback in der Windows-Beta
+
+Unter **System → Sprache** kannst du sofort zwischen zehn Sprachen wechseln, darunter 日本語, 한국어, 简体中文 und 繁體中文. Die beiden chinesischen Varianten haben eigene Übersetzungen. Beim Update bleibt die Sprache deines Profils erhalten.
+
+**Beim ersten Start** lernst du die App in neun Schritten in deinem eigenen Tempo kennen. Mit **A** oder der Eingabetaste geht es weiter, mit **LB** oder der linken Pfeiltaste zurück. Mit **B** oder Esc überspringst du den Rundgang. Zum Wiederholen wählst du auf der Startseite **Willkommen** und drückst **Y**.
+
+**Nach einem Update von einer früheren Beta** zeigt der Rundgang sieben Neuerungen und Fehlerbehebungen. Mit dem Steuerkreuz oder **LB/RB** blätterst du weiter oder zurück. **X** wechselt zwischen Rundgang und bebilderter Übersicht. Im Rundgang führt **Y** direkt zur gezeigten Einstellung, ohne sie zu ändern. Unter **System → Updates → Neuerungen ansehen** kannst du den **Rundgang** erneut starten.
+
+Unter **System → Darstellung → Fenster und Design → Anzeigemodus** kannst du **Fenster**, **Maximiert** oder **Rahmenloses Vollbild** wählen. Console Mode speichert deine Wahl im Profil. Mit **F11** wechselst du zwischen Vollbild und dem vorherigen Modus. Der Spielbildschirm und seine Auflösung bleiben unverändert.
+
+Unter **System → Feedback und Unterstützung** kannst du ein Problem melden, eine Verbesserung vorschlagen oder dem Projekt einen Stern geben.
+
+Die Einladung zu Ko-fi erscheint einmal pro Profil, auch wenn du bereits eine Beta verwendet hast. Du siehst sie direkt nach der Startanimation und vor der Einführung oder den Neuerungen. Mit **A** oder **B** geht es ohne Browser weiter. Wenn du das Projekt unterstützen möchtest, scanne den QR-Code oder drücke **X**. Bei späteren Updates oder einer erneuten Einführung erscheint die Einladung nicht mehr.
+
+Wähle unter **Projekt unterstützen** die Option **Auf Ko-fi unterstützen**, um [lippdevs Seite](https://ko-fi.com/lippdev) im Browser zu öffnen. Spenden sind freiwillig.
+
+Wähle eines der 12 häufigen Probleme aus, beschreibe es selbst oder nutze beide Möglichkeiten. Mit dem Controller kannst du ein Problem auswählen und mit **A** ohne Tastatur fortfahren. Für **Anderes Problem** und Vorschläge ist eine Nachricht mit bis zu 2.000 Zeichen erforderlich. **Eingabe** beginnt eine neue Zeile, **Tab** wechselt zum nächsten Feld. Ist der Text zu lang für den Link, wähle **Text kopieren und weiter** und füge ihn in den Entwurf auf GitHub ein.
+
+Im Entwurf stehen die App-Version, nach Möglichkeit die Windows-Buildnummer, die Prozessorarchitektur und die Sprache. **Aktuelle Ereignisse hinzufügen** ist bei jeder neuen Problemmeldung ausgeschaltet. Wenn du die Option einschaltest, ergänzt die App automatisch bis zu fünf Uhrzeiten und Ereigniscodes ohne Pfade, Links oder Gerätenamen.
+
+Prüfe die Angaben, bevor du zu GitHub wechselst. Dort kannst du den Entwurf bearbeiten, verwerfen oder öffentlich posten. **System → Info → Diagnose exportieren** kopiert einen ausführlicheren Bericht und speichert ihn auf deinem PC. Prüfe die Datei, bevor du sie teilst.
 
 ## Sitzungsautomatisierung
 

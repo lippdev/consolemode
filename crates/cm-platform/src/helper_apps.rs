@@ -165,11 +165,6 @@ pub fn return_joychromium_to_window() {
     if launch::start_exe(&exe, rules::JOYCHROMIUM_WINDOW_ARG).is_some() { log(App::JoyChromium, "pedido para sair da tela cheia ao voltar ao PC"); }
 }
 
-/// Not installed and not installable from the menu: its release page in the browser.
-pub fn open_release_page(app: App) {
-    if !launch::open(&app.releases_page()) { log(app, "não foi possível abrir a página de download"); }
-}
-
 /// A setup of this app still at work (from an earlier attempt).
 fn setup_running(app: App) -> bool { launch::processes().iter().any(|(_, _, exe)| app.is_setup_process(exe)) }
 

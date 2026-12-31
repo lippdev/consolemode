@@ -7,6 +7,7 @@ English · [Português (Brasil)](README.pt-BR.md) · [Español](README.es-ES.md)
 ![Windows](https://img.shields.io/badge/Windows-10%2F11-blue)
 ![Version](https://img.shields.io/github/v/release/lippdev/consolemode?label=version&color=brightgreen)
 ![License](https://img.shields.io/github/license/lippdev/consolemode)
+[![Support the project on Ko-fi](assets/ko-fi-badge.svg)](https://ko-fi.com/lippdev)
 
 https://github.com/user-attachments/assets/9f244c06-76e5-4ccb-ab66-e637eae900ec
 
@@ -53,7 +54,7 @@ You pick the controller shortcuts yourself: none is on at first, the tour the ap
 - **Per-game profiles** for Steam games (resolution, HDR, FPS limit and audio) and the controller's battery on screen
 - Puts the **desktop icons** and the **mouse pointer** back where they were, can let the controller **wake the PC**, and restores the desk on the next start if a session was cut short
 - Automation with `consolemode://start` / `stop` / `menu` links (Stream Deck, scripts) and a [local control API](docs/GUIDE.md#local-control-api)
-- English, Portuguese, Spanish, German, French and Russian
+- English, Portuguese, Spanish, German, French and Russian. The Windows beta also offers Japanese, Korean, Simplified Chinese and Traditional Chinese in **System → Language**.
 
 ## What's new in 1.7.0
 
@@ -78,10 +79,17 @@ You pick the controller shortcuts yourself: none is on at first, the tour the ap
 
 All the details in the [release notes](https://github.com/lippdev/consolemode/releases/tag/v1.7.0) and the [changelog](CHANGELOG.en-US.md) · [notas em português](CHANGELOG.md).
 
+## Support the project
+
+Console Mode is free. If it’s made gaming on your TV easier and you’d like to buy me a coffee, visit [ko-fi.com/lippdev](https://ko-fi.com/lippdev). Your support helps cover the AI tools I use to develop the app.
+
+[![Scan to support the project on Ko-fi](assets/ko-fi-qr.svg)](https://ko-fi.com/lippdev)
+
 ## More
 
 - [Guide](docs/GUIDE.md): modes and restore, control API, HDR/VRR/FPS, troubleshooting, building from source
-- **Feedback:** System → Shortcut, help, and data → Send feedback in the app, or [this form](https://github.com/lippdev/consolemode/issues/new?template=feedback.yml). A ⭐ helps other couch gamers find the project.
+- In Beta 5, choose **Borderless fullscreen** in **System → Appearance** or press **F11**. The app remembers your choice.
+- In the Windows beta, use **System → Feedback and support** to pick one of 12 common problems or write your own description, suggest an improvement or leave a star. You can include up to five log events. The [feedback form](https://github.com/lippdev/consolemode/issues/new?template=feedback.yml) is also available.
 - **Translations:** fix a line or add your language with the [translation guide](docs/TRANSLATING.md); no Windows needed.
 - The releases are not code-signed yet, so Windows SmartScreen or an antivirus may warn about the download; the source is all here.
 

@@ -4,10 +4,23 @@ Notas em português do Brasil; a versão em inglês (Estados Unidos) fica em `CH
 
 ## [Unreleased]
 
-- A próxima prévia da 2.0 poderá oferecer a versão estável. O app verifica se o instalador e o SHA-256 pertencem à mesma versão e adia a instalação se uma sessão começar durante o download.
+## [2.0.0-beta.5]
+
+- Corrigido um travamento ao abrir o Ko-fi, o formulário de feedback no GitHub ou outros links externos no Windows. Se o navegador não abrir, o convite ou o texto do relato continua disponível.
+- Em **Sistema → Aparência → Janela e tema**, escolha **Janela**, **Maximizado** ou **Tela cheia sem bordas**. **F11** alterna a tela cheia. O Console Mode lembra sua escolha e recupera o modo anterior ao sair da tela cheia. Fechar o menu de sessão mantém oculta uma janela que já estava escondida. (#248)
+- No primeiro acesso, um tour de nove etapas apresenta o app. Quem atualiza de uma beta anterior da 2.0 recebe um tour de sete etapas com as novidades e correções da Beta 5. Use **X** para alternar entre o tour e o resumo ilustrado e **Y** para abrir a opção apresentada. Para rever, acesse **Sistema → Atualizações → Ver as novidades**.
+- Os botões da janela deixam o relógio e as abas livres em janelas pequenas com escala alta.
+- Na prévia da 2.0 Beta 5, o aplicativo e o instalador para Windows passam a oferecer japonês, coreano, chinês simplificado e chinês tradicional. Em **Sistema → Idioma**, a troca é imediata. A atualização preserva o idioma do perfil.
+- Em **Sistema → Feedback e apoio**, escolha um dos 12 problemas comuns pelo controle ou descreva o que aconteceu no próprio app. Também dá para sugerir uma melhoria, deixar uma estrela no GitHub ou apoiar o projeto pelo [Ko-fi](https://ko-fi.com/lippdev). Se quiser, inclua até cinco eventos recentes no rascunho para revisar no GitHub. O diagnóstico completo continua disponível em **Sistema → Sobre** para exportação local.
+- Depois da abertura, antes do tour ou das novidades, cada perfil vê uma única vez o convite opcional para apoiar o projeto no Ko-fi por QR Code ou link. Isso também vale para quem já usava uma beta. O menu de configurações mantém a opção selecionada acima do rodapé ao redimensionar a janela.
+- Corrigimos o tratamento de dados inválidos no cache da Steam para evitar falhas ao listar jogos no Início.
+
+- A Beta 5 poderá oferecer a versão estável. O app verifica se o instalador e o SHA-256 pertencem à mesma versão e adia a instalação se uma sessão começar durante o download.
 - Perfis inacessíveis ficam protegidos contra gravação. Editar uma opção do jogo preserva os outros valores importados. Corrigimos a redução de logs com acentos e a ocultação de URLs nos diagnósticos.
 - A preferência de fundo do Início passou a funcionar. A confirmação da imagem pode ser pedida em toda sessão e só vale para o modo solicitado quando ele estiver ativo e a resposta chegar a tempo. Removemos controles de vibração e escala sem efeito e esclarecemos que a saída de áudio anterior é restaurada.
 - O menu do iniciador permite escolher o padrão usado pelo WakeOn, pelo atalho 1 Click e por `consolemode://start`. É possível voltar à bandeja após uma restauração bem-sucedida. Falhas simultâneas de tela e áudio, HDR ou VRR mantêm as etapas pendentes para recuperação. Se o limite de FPS ou a visibilidade dos ícones não voltar, o app preserva o backup e avisa. (#242)
+
+## Prévias anteriores da 2.0
 
 - Na 2.0 Beta 4, uma restauração de telas incompleta deixa de bloquear novas sessões quando há uma tela principal ativa. O backup fica preservado. A espera do projetor inclui novas tentativas de aplicar a resolução e a frequência, e “Fechar o iniciador junto” também vale para o Playnite aberto pela sessão. (#242)
 

@@ -1,8 +1,6 @@
-//! The plain-text diagnostic report people paste into an issue (1.7 DiagnosticsReport.cs and
-//! FeedbackService.cs). English on purpose (it is read by whoever answers the issue) and redacted: no
-//! user name in paths, no secrets. Pure formatting; gathering what goes in it is cm-app's `report.rs`.
-//! Nothing here sends anything anywhere: the report goes to the clipboard and to a file, and the issue
-//! page opens in the browser for the user to review and submit.
+//! The detailed report is collected in `cm-app` and exported locally. It uses
+//! English technical labels and redacts common secrets and Windows user paths.
+//! Public drafts use the separate event allowlist in `feedback`, never this report.
 
 use regex::Regex;
 
@@ -109,13 +107,19 @@ pub fn redact(text: &str) -> String {
 
 // ───────────── the issue page ─────────────
 
-/// Only non-personal details: app version and channel, Windows version and the UI language.
-pub fn environment(app_version: &str, channel: &str, os_version: &str, architecture: &str, language: &str) -> String {
-    format!("Console Mode {app_version} ({channel})\nWindows {os_version} ({architecture})\nLanguage: {language}")
-}
-
 fn percent_encode(s: &str) -> String {
-    s.bytes().map(|b| if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    let mut encoded = String::with_capacity(s.len());
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            encoded.push(b as char);
+        } else {
+            encoded.push('%');
+            encoded.push(HEX[(b >> 4) as usize] as char);
+            encoded.push(HEX[(b & 15) as usize] as char);
+        }
+    }
+    encoded
 }
 
 /// A new GitHub issue with a title and a body already filled in. No token or API call is involved: the
@@ -203,8 +207,7 @@ mod tests {
 
     #[test]
     fn the_issue_page_gets_the_title_and_the_body_escaped() {
-        let env = environment("2.0.0-alpha.1", "alpha", "10.0.26300", "X64", "pt-BR");
-        assert_eq!(env, "Console Mode 2.0.0-alpha.1 (alpha)\nWindows 10.0.26300 (X64)\nLanguage: pt-BR");
+        let env = crate::feedback::environment("2.0.0-alpha.1", "Windows 11 (build 26300.1, x86_64)", "pt-BR");
         let url = issue_url("lippdev/consolemode", "[2.0 Alpha] ", &env);
         assert!(url.starts_with("https://github.com/lippdev/consolemode/issues/new?title=%5B2.0%20Alpha%5D%20&body=Console%20Mode%202.0.0-alpha.1"));
         // characters that would break the query

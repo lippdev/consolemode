@@ -324,9 +324,7 @@ fn unregister_in_mta() -> Result<(), String> {
     }
 }
 
-pub fn open_settings() -> bool {
-    crate::launch::open("ms-settings:gaming-fullscreen")
-}
+pub const SETTINGS_URI: &str = "ms-settings:gaming-fullscreen";
 
 fn registered_here() -> Result<bool, String> { with_mta(registered_here_in_mta) }
 

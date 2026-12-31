@@ -7,6 +7,7 @@ Mach deinen Windows-PC mit einem Klick zur **Spielkonsole**: Der Fernseher wird 
 ![Windows](https://img.shields.io/badge/Windows-10%2F11-blue)
 ![Version](https://img.shields.io/github/v/release/lippdev/consolemode?label=Version&color=brightgreen)
 ![License](https://img.shields.io/github/license/lippdev/consolemode)
+[![Das Projekt auf Ko-fi unterstützen](assets/ko-fi-badge.svg)](https://ko-fi.com/lippdev)
 
 https://github.com/user-attachments/assets/9f244c06-76e5-4ccb-ab66-e637eae900ec
 
@@ -48,14 +49,21 @@ Die Controller-Tastenkombinationen wählst du selbst: Anfangs ist keine aktiv, d
 - **Sitzungsmenü** über dem Spiel: geöffnete Fenster wechseln oder schließen, Lautstärke, Auflösung, Audio, FPS und HDR ändern, den Mauszeiger ausblenden oder mit dem Controller steuern und deine Dateien mit [ControlFS](https://github.com/nextestudios/ControlFS) und das Web mit [JoyChromium](https://github.com/lippdev/joychromium) durchsuchen
 - Eine Oberfläche im Stil einer Konsole, gemacht für den Fernseher, die auch mit Maus und Tastatur funktioniert (Vollbild, Xbox- und PlayStation-Controller, Registerkarten mit LB/RB, ein eigenes Hintergrundbild oder deine Steam-Cover als Hintergrund), mit einer geführten Tour beim ersten Öffnen
 - Automatisierung mit den Links `consolemode://start` / `stop` / `menu` (Stream Deck, Skripte) und einer [lokalen Steuerungs-API](docs/GUIDE.de-DE.md#lokale-steuerungs-api)
-- Englisch, Portugiesisch, Spanisch, Deutsch, Französisch und Russisch
+- Englisch, Portugiesisch, Spanisch, Deutsch, Französisch und Russisch. Die Windows-Beta bietet unter **System → Sprache** auch Japanisch, Koreanisch sowie vereinfachtes und traditionelles Chinesisch.
 
 Was in jeder Version neu ist, steht im [CHANGELOG.en-US.md](CHANGELOG.en-US.md) (auf Englisch).
+
+## Das Projekt unterstützen
+
+Console Mode ist kostenlos. Wenn dir das Spielen am Fernseher damit leichter fällt und du mir einen Kaffee spendieren möchtest, besuche [ko-fi.com/lippdev](https://ko-fi.com/lippdev). Deine Unterstützung hilft mir, die KI-Tools für die Entwicklung der App zu bezahlen.
+
+[![QR-Code zur Unterstützung des Projekts auf Ko-fi](assets/ko-fi-qr.svg)](https://ko-fi.com/lippdev)
 
 ## Mehr
 
 - [Anleitung](docs/GUIDE.de-DE.md): Modi und Wiederherstellung, Steuerungs-API, HDR/VRR/FPS, Fehlerbehebung
-- **Feedback:** die Schaltfläche „Feedback senden“ neben den Einstellungen in der App oder [dieses Formular](https://github.com/lippdev/consolemode/issues/new?template=feedback.yml). Ein ⭐ hilft anderen Sofa-Spielern, das Projekt zu finden.
+- In der Windows-Beta findest du **Rahmenloses Vollbild** unter **System → Darstellung**. Mit **F11** wechselst du zwischen Vollbild und dem vorherigen Modus.
+- In der Windows-Beta kannst du unter **System → Feedback und Unterstützung** eines von 12 häufigen Problemen auswählen oder selbst eines beschreiben, eine Verbesserung vorschlagen oder einen Stern vergeben. Auf Wunsch enthält der Entwurf bis zu fünf Protokollereignisse. Alternativ steht das [Feedbackformular](https://github.com/lippdev/consolemode/issues/new?template=feedback.yml) bereit.
 - Die Releases sind noch nicht code-signiert, daher warnen Windows SmartScreen oder ein Virenscanner eventuell beim Download; der Quellcode liegt komplett hier.
 - **Beim Übersetzen helfen:** siehe [docs/TRANSLATING.md](docs/TRANSLATING.md).
 - Die deutsche Oberfläche wurde von [u/Skinner99](https://www.reddit.com/user/Skinner99/) auf Reddit übersetzt.

@@ -1,7 +1,15 @@
-# Console Mode 2 Alpha: teste em casa
+# Console Mode 2 para Windows — teste em casa
 
 Roteiro do primeiro teste ao vivo, do mais seguro para o mais arriscado. Anote ✅/❌ e o que viu.
-Com problema, dá pra mandar o print e o fim de `%LOCALAPPDATA%\ConsoleMode2\consolemode2.log`.
+Na Beta 5, abra **Sistema → Feedback e apoio → Relatar um problema**. Selecione um problema pelo controle ou escreva o que aconteceu. Confira o rascunho no GitHub. Incluir eventos recentes é opcional e o relato fica público quando você o publica. Evite anexar o arquivo de log completo.
+
+Na primeira abertura de cada perfil, inclusive após atualizar de outra beta, confira o convite opcional do Ko-fi logo após a animação. Use **A** ou **B** para seguir sem abrir o navegador. O convite não deve voltar ao reabrir o app.
+
+Num perfil novo, confira as nove etapas do tour e use **Y** no cartão **Boas-vindas** para rever. Ao atualizar de uma beta anterior da 2.0, confira o tour das sete novidades e correções. Use **LB/RB** para navegar, **A** para avançar ou concluir e **B** para pular. **X** alterna com o resumo e **Y** abre a opção apresentada. Para rever, acesse **Sistema → Atualizações → Ver as novidades** e selecione **Tour guiado**.
+
+Em **Sistema → Aparência → Janela e tema**, alterne o **Modo de exibição** entre **Janela**, **Maximizado** e **Tela cheia sem bordas**. Feche o app por completo e confira o modo salvo ao abrir de novo. Use **F11** duas vezes e confira se a janela volta ao formato anterior.
+
+O [roteiro da Beta 5](../TESTING.md#console-mode-20-beta-5-para-windows) cobre novidades, idiomas, instalador, feedback e apoio.
 
 ## Rodada local de 23/11/2026
 

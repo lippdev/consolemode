@@ -114,7 +114,7 @@ impl Console {
 
 // ───────────── drawing helpers ─────────────
 
-fn c(hex: u32, alpha: f32) -> Hsla { let mut h: Hsla = rgb(hex).into(); h.a = alpha.clamp(0., 1.); h }
+pub(super) fn c(hex: u32, alpha: f32) -> Hsla { let mut h: Hsla = rgb(hex).into(); h.a = alpha.clamp(0., 1.); h }
 fn lerp(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
 /// Between two colours.
 fn mix(a: u32, b: u32, t: f32) -> u32 {
@@ -134,7 +134,7 @@ fn bell(ms: f32, start: f32, dur: f32, peak: f32) -> f32 {
 }
 
 /// A soft light: a disc blurred on the GPU (a drop shadow with nothing drawn on top).
-fn blob(window: &mut Window, cx: f32, cy: f32, r: f32, color: Hsla, blur: f32) {
+pub(super) fn blob(window: &mut Window, cx: f32, cy: f32, r: f32, color: Hsla, blur: f32) {
     if r <= 0.2 || color.a <= 0.003 { return; }
     let b = Bounds::new(point(px(cx - r), px(cy - r)), size(px(2. * r), px(2. * r)));
     window.paint_drop_shadows(b, Corners::all(px(r)), &[BoxShadow { color, offset: point(px(0.), px(0.)), blur_radius: px(blur.max(0.5)), spread_radius: px(0.), inset: false }]);
@@ -147,7 +147,7 @@ fn soft_rect(window: &mut Window, x: f32, y: f32, w: f32, h: f32, color: Hsla, b
     window.paint_drop_shadows(b, Corners::all(px(h.min(w) / 2.)), &[BoxShadow { color, offset: point(px(0.), px(0.)), blur_radius: px(blur.max(0.5)), spread_radius: px(0.), inset: false }]);
 }
 
-fn disc(window: &mut Window, cx: f32, cy: f32, r: f32, color: Hsla) {
+pub(super) fn disc(window: &mut Window, cx: f32, cy: f32, r: f32, color: Hsla) {
     if r <= 0.3 || color.a <= 0.003 { return; }
     let bounds = Bounds::new(point(px(cx - r), px(cy - r)), size(px(2. * r), px(2. * r)));
     window.paint_quad(quad(bounds, Corners::all(px(r)), color, Edges::all(px(0.)), transparent_black(), BorderStyle::default()));
@@ -172,7 +172,7 @@ fn stroke_with(window: &mut Window, pts: &[(f32, f32)], width: f32, color: impl 
     if let Ok(path) = b.build() { window.paint_path(path, color); }
 }
 
-fn fill(window: &mut Window, pts: &[(f32, f32)], color: impl Into<gpui::Background>) {
+pub(super) fn fill(window: &mut Window, pts: &[(f32, f32)], color: impl Into<gpui::Background>) {
     if pts.len() < 3 { return; }
     let mut b = PathBuilder::fill();
     b.move_to(point(px(pts[0].0), px(pts[0].1)));
@@ -270,6 +270,12 @@ struct Ink {
 
 fn power_arc(logo: &Logo) -> Vec<(f32, f32)> {
     (0..=24).map(|i| { let t = lerp(236.3, -56.3, i as f32 / 24.).to_radians(); logo.at(216. + 18. * t.cos(), 214.97 + 18. * t.sin()) }).collect()
+}
+
+/// The same vector artwork at small sizes in the release banner.
+pub(super) fn release_logo(window: &mut Window, x: f32, y: f32, size: f32) {
+    let ink = Ink { body: 0x9df7d1, detail: 0x0e3841, prompt: 0x9df7d1 };
+    draw_logo(window, &Logo::centred(x, y, size), ink, 1.);
 }
 
 /// The finished logo at some opacity.

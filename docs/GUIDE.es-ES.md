@@ -25,7 +25,7 @@ El **atajo de la vista de tareas** hace desde el mando lo que hace Win + Tab: ab
 
 ## La interfaz
 
-Console Mode tiene una sola interfaz, hecha como la de una consola: ocupa toda la pantalla y funciona con un mando de Xbox o PlayStation, el ratón o el teclado (haz clic en una pestaña o usa Re Pág / Av Pág; Intro y Esc hacen de A y B). La primera vez que la abres, un recorrido guiado pasa por las pestañas, los lanzadores, el botón de jugar, las pantallas, los ajustes rápidos y los atajos del mando; cada parada avanza sola cuando ha habido tiempo de leerla (la barra bajo la tarjeta muestra cuánto falta), **A** avanza al momento y **B** lo salta. Para volver a verlo: **Sistema → Aplicación → Tutorial**. Mientras carga, la aplicación muestra una apertura con el logotipo y un sonido de entrada; cualquier botón la salta, de vez en cuando, por sorpresa, es una inspirada en la Xbox 360 o en la PS4, con el sonido de la consola; **Sistema → Aplicación** elige un estilo (lo que acaba con las sorpresas), la muestra al momento y desactiva la apertura o solo su sonido.
+**En la versión estable**, Console Mode tiene una sola interfaz, hecha como la de una consola: ocupa toda la pantalla y funciona con un mando de Xbox o PlayStation, el ratón o el teclado (haz clic en una pestaña o usa Re Pág / Av Pág; Intro y Esc hacen de A y B). La primera vez que la abres, un recorrido guiado pasa por las pestañas, los lanzadores, el botón de jugar, las pantallas, los ajustes rápidos y los atajos del mando; cada parada avanza sola cuando ha habido tiempo de leerla (la barra bajo la tarjeta muestra cuánto falta), **A** avanza al momento y **B** lo salta. Para volver a verlo: **Sistema → Aplicación → Tutorial**. Mientras carga, la aplicación muestra una apertura con el logotipo y un sonido de entrada; cualquier botón la salta, de vez en cuando, por sorpresa, es una inspirada en la Xbox 360 o en la PS4, con el sonido de la consola; **Sistema → Aplicación** elige un estilo (lo que acaba con las sorpresas), la muestra al momento y desactiva la apertura o solo su sonido.
 
 En **Sistema → Mando**, elige el diseño de botones: **Automático**, **Xbox** o **PlayStation**. La vista previa y las etiquetas de los atajos siguen esa elección, que se guarda al cerrar la aplicación. Esto solo cambia los símbolos que se muestran; las entradas del mando mantienen su asignación.
 
@@ -42,6 +42,28 @@ Cambiar la pantalla principal puede hacer que Windows reordene los iconos del es
 **Despertar el PC con el mando** permite que el adaptador inalámbrico Xbox, el Bluetooth o un mando con cable despierten el PC de la suspensión con el botón central del mando. **Activar** pide permiso de administrador a Windows y marca *Permitir que este dispositivo reactive el equipo* en esos dispositivos. No despierta un PC apagado o en hibernación, y algunos PC cortan la energía del Bluetooth al suspender. Junto con **Entrar al conectar un mando**, el PC despierta directamente en modo consola.
 
 Los **perfiles por juego** dan a cada juego de Steam su propia resolución, HDR, límite de FPS y salida de audio. Con el juego en marcha, abre el menú de la sesión y elige **Perfil del juego → Guardar los ajustes actuales para…**: se guarda lo que usa la pantalla de juego en ese momento. La próxima vez que ese juego se abra durante una sesión, Console Mode aplica el perfil y, cuando el juego se cierra, la pantalla vuelve a estar como antes. El juego se detecta a través de Steam, tanto si se abre desde Big Picture como desde Playnite o la aplicación Xbox. Los perfiles guardados aparecen en Sistema → Al entrar en modo consola → **Perfiles por juego**, donde puedes borrarlos.
+
+## Recorridos, idiomas y comentarios en la beta de Windows
+
+En **Sistema → Idioma** puedes cambiar al instante entre diez idiomas, incluidos 日本語, 한국어, 简体中文 y 繁體中文. Cada variante del chino tiene su propia traducción. Al actualizar se conserva el idioma de tu perfil.
+
+**Primer inicio.** Descubre la aplicación a tu ritmo en nueve pasos. Pulsa **A** o Intro para avanzar, **LB** o la flecha izquierda para volver y **B** o Esc para saltarte el recorrido. Para repetirlo, selecciona **Bienvenida** en Inicio y pulsa **Y**.
+
+**Si vienes de una beta anterior.** El recorrido presenta siete novedades y correcciones. Usa la cruceta o **LB/RB** para desplazarte. Con **X** puedes alternar entre el recorrido y el resumen ilustrado. Durante el recorrido, **Y** te lleva a la opción sin modificarla. Para repetirlo, abre **Sistema → Actualizaciones → Ver las novedades** y elige **Visita guiada**.
+
+En **Sistema → Apariencia → Ventana y tema → Modo de visualización**, elige **En ventana**, **Ventana maximizada** o **Pantalla completa sin bordes**. Console Mode guarda tu elección en el perfil. **F11** alterna entre la pantalla completa y el modo anterior sin cambiar la pantalla de juego ni su resolución.
+
+En **Sistema → Comentarios y apoyo** puedes informar de un problema, sugerir una mejora o darle una estrella al proyecto.
+
+La invitación de Ko-fi aparece una sola vez por perfil, justo después de la animación de inicio y antes del recorrido o de las novedades. También la verás si ya usabas una beta. Pulsa **A** o **B** para continuar sin abrir el navegador. Si quieres apoyar el proyecto, escanea el código QR o pulsa **X**. La invitación no se repite al volver a ver el recorrido ni al actualizar la aplicación.
+
+En **Apoya el proyecto**, selecciona **Apoyar en Ko-fi** para abrir [la página de lippdev](https://ko-fi.com/lippdev) en el navegador. La aportación es voluntaria.
+
+Elige uno de los 12 problemas más habituales, escribe una descripción o haz ambas cosas. Con el mando puedes elegir un problema y pulsar **A** para continuar sin teclado. Para **Otro problema** y las sugerencias, escribe un mensaje de hasta 2000 caracteres. Pulsa **Intro** para cambiar de línea y **Tab** para avanzar. Si el texto no cabe en el enlace, elige **Copiar texto y continuar** y pégalo en el borrador de GitHub.
+
+El borrador muestra la versión de la aplicación, la compilación de Windows si está disponible, la arquitectura del procesador y el idioma. **Incluir eventos recientes** empieza desactivado en cada informe de problema. Al activarlo se añaden automáticamente hasta cinco códigos de evento con su hora, sin rutas, enlaces ni nombres de dispositivos.
+
+Revisa los datos antes de continuar en GitHub. Allí puedes editar o descartar el borrador. Si lo publicas, cualquiera podrá verlo. **Sistema → Acerca de → Exportar diagnóstico** copia y guarda en tu PC un informe más detallado. Revisa el archivo antes de compartirlo.
 
 ## Automatización de la sesión
 

@@ -513,7 +513,8 @@ Legenda: **P0** = necessário para a 1.7.0; **P1** = próxima versão; **P2** = 
 
 ### Épico FUND — Apoio ao projeto (P1)
 
-- [ ] **FUND-001 —** Link de apoio (Ko-fi ou BuyMeACoffee) em Ajustes, no README e no `FUNDING.yml` do GitHub. Sem pop-up, sem bloquear função. Seis idiomas. _A decidir: a plataforma._
+- [x] **FUND-001 —** [Ko-fi](https://ko-fi.com/lippdev) em **Sistema → Feedback e apoio → Apoie o projeto**, nos seis READMEs e no `FUNDING.yml`. O apoio é opcional e o link só abre ao selecionar a opção.
+- [x] **FUND-002 —** Convite opcional uma vez por perfil, inclusive para quem já usava uma beta. Aparece após a animação e antes do tour ou das novidades. O QR Code local e o link apontam para o Ko-fi de lippdev. O texto explica o custo das ferramentas de IA e permite seguir sem contribuir.
 
 ### Épico PLAT — Outras plataformas (P3, D-18)
 

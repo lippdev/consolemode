@@ -3,8 +3,7 @@
 //! The primary installer upgrades 1.x in place. The compatibility package keeps its
 //! separate executable and registration. Both read the 2.x profile (docs/v2/RELEASE.md).
 //!
-//! Opens as a normal window (minimize, maximize, close). `--fullscreen` opens fullscreen on the
-//! primary screen (what a console session will use); `--quit-after <s>` is for tests.
+//! The profile chooses the startup window mode. `--fullscreen` overrides it for this launch only.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -13,6 +12,9 @@ mod bind;
 mod custom_apps;
 mod desk;
 mod engine;
+mod external;
+mod feedback;
+mod feedback_text;
 mod guide_tour;
 mod gaming_home;
 mod hardware;
@@ -27,6 +29,7 @@ mod report;
 mod settings;
 mod sound;
 mod stage;
+mod support;
 mod tour;
 mod tv;
 mod shell;
@@ -35,10 +38,12 @@ mod wake;
 mod welcome;
 mod video;
 mod whats_new;
+mod window_mode;
 
 use std::{sync::Arc, time::Duration};
 
 use futures::StreamExt;
+use cm_core::config::WindowMode;
 use gpui::{App, Bounds, WindowBounds, WindowOptions, prelude::*, px, size};
 
 use home::{Brand, Console, Item, Launcher};
@@ -66,8 +71,7 @@ fn main() {
         }
         Err(e) => { startup_log(&format!("Instância: {e}")); return; }
     };
-    // Gaming Home enters fullscreen after opening so GPUI can restore the original bounds.
-    let windowed = !args.iter().any(|a| a == "--fullscreen");
+    let force_fullscreen = args.iter().any(|a| a == "--fullscreen");
     let quit_after: Option<u64> = args.iter().position(|a| a == "--quit-after").and_then(|i| args.get(i + 1)?.parse().ok());
 
     // controllers start before GPUI: started after it, SDL saw no device at all
@@ -79,7 +83,6 @@ fn main() {
         cm_platform::hid_win::set_logger(startup_log);
         cm_platform::hid_win::start_home_reader();
         cm_ui::init(cx);
-        cm_ui::motion::set_reduced(!cm_platform::animations_enabled());
         // 2.0's own config (%LOCALAPPDATA%\ConsoleMode2); the first time, a read-only copy of 1.7's
         let mut paths = cm_core::config::Paths::new(std::path::Path::new(&std::env::var("LOCALAPPDATA").unwrap_or_default()));
         // tests: a separate data folder, so the owner's config is never touched (no 1.7 import there)
@@ -95,7 +98,9 @@ fn main() {
         let _ = LOG_DIR.set(paths.data_dir.clone());
         startup_log(&format!("{} {} aberto", cm_core::update::PRODUCT, env!("CARGO_PKG_VERSION")));
         startup_log(&format!("config: {how:?} ({})", paths.config.display()));
-        // the UI language: the saved choice, or (empty) Windows' display language
+        if paths.legacy_config.is_some() {
+            i18n::inherit_installer_language(&mut config.app_language, &how, cm_platform::shell_win::installer_language);
+        }
         i18n::set_language(&config.app_language);
         startup_log(&format!("idioma: {}", i18n::code()));
         cm_ui::set_theme(bind::theme_index(&config));
@@ -125,37 +130,59 @@ fn main() {
         let display = cx.primary_display();
         // tests: `CM2_WINDOW_AT=x,y` opens a 1600×900 window there (off screen, captured with PrintWindow)
         let at = std::env::var("CM2_WINDOW_AT").ok().and_then(|v| { let (x, y) = v.split_once(',')?; Some((x.trim().parse::<f32>().ok()?, y.trim().parse::<f32>().ok()?)) });
-        let bounds = match (&display, windowed) {
-            (_, true) if at.is_some() => { let (x, y) = at.unwrap(); WindowBounds::Windowed(Bounds::new(gpui::point(px(x), px(y)), size(px(1600.), px(900.)))) }
-            (Some(d), false) => WindowBounds::Fullscreen(d.bounds()),
-            // 80 % of the screen, 16:9, centered
-            (Some(d), true) => {
-                let b = d.bounds();
-                let w = (b.size.width * 0.8).min(b.size.height * 0.8 * 16. / 9.);
-                WindowBounds::Windowed(Bounds::centered(Some(d.id()), size(w, w * 9. / 16.), cx))
-            }
-            _ => WindowBounds::Windowed(Bounds::centered(None, size(px(1280.), px(720.)), cx)),
+        let mode = if force_fullscreen { WindowMode::Fullscreen } else { config.window_mode };
+        // GPUI uses these bounds when leaving fullscreen or restoring from maximized.
+        let normal = if let Some((x, y)) = at {
+            Bounds::new(gpui::point(px(x), px(y)), size(px(1600.), px(900.)))
+        } else if let Some(d) = &display {
+            let b = d.bounds();
+            let w = (b.size.width * 0.8).min(b.size.height * 0.8 * 16. / 9.);
+            Bounds::centered(Some(d.id()), size(w, w * 9. / 16.), cx)
+        } else {
+            Bounds::centered(None, size(px(1280.), px(720.)), cx)
+        };
+        let bounds = match mode {
+            WindowMode::Windowed => WindowBounds::Windowed(normal),
+            WindowMode::Maximized => WindowBounds::Maximized(normal),
+            WindowMode::Fullscreen => WindowBounds::Fullscreen(normal),
         };
         let shell_hidden = shell::starts_hidden(&args, &config);
         let show_home = !shell_hidden && cm_core::control::initial_command(&args) == cm_core::control::Command::Show;
+        // Off-screen smoke tests may render without taking focus from the desktop.
+        let capture = at.is_some() && paths.legacy_config.is_none() && std::env::var_os("CM2_NO_ACTIVATE").is_some();
+        // Allow the off-screen harness to exercise reduced motion without changing Windows.
+        cm_ui::motion::set_reduced(!cm_platform::animations_enabled()
+            || (capture && std::env::var_os("CM2_REDUCED_MOTION").is_some()));
+        let focus_window = !shell_hidden && !capture;
         let options = WindowOptions {
             show: !shell_hidden,
             window_bounds: Some(bounds),
             display_id: display.map(|d| d.id()),
-            titlebar: windowed.then(|| gpui::TitlebarOptions { title: Some(cm_core::update::PRODUCT.into()), appears_transparent: true, ..Default::default() }),
-            focus: !shell_hidden,
+            titlebar: Some(gpui::TitlebarOptions { title: Some(cm_core::update::PRODUCT.into()), appears_transparent: true, ..Default::default() }),
+            focus: focus_window,
             app_id: Some("ConsoleMode2Alpha".into()),
             ..Default::default()
         };
         let window = cx
             .open_window(options, |window, cx| {
-                let console = cx.new(|cx| Console::new(items, steam_icon, config, paths, cx));
+                let console = cx.new(|cx: &mut gpui::Context<Console>| {
+                    cx.observe_window_activation(window, |app, w, cx| {
+                        if w.is_window_active() {
+                            app.place_fullscreen(w);
+                            app.show_pending_welcome(cm_platform::pad_win::window_visible(w), cx);
+                        }
+                    }).detach();
+                    cx.observe_window_bounds(window, Console::window_resized).detach();
+                    let mut console = Console::new(items, steam_icon, config, paths, mode, cx);
+                    console.sync_window_picker();
+                    console
+                });
                 console.read(cx).focus_handle().clone().focus(window, cx);
                 console
             })
             .expect("open window");
         startup_log(&format!("window opened at {:?}", t0.elapsed()));
-        if !shell_hidden { cx.activate(true); }
+        if focus_window { cx.activate(true); }
 
         let console = window.update(cx, |_, _, cx| cx.entity()).expect("console");
         console.update(cx, |c, cx| {
@@ -165,35 +192,33 @@ fn main() {
             }
         });
         // Small shell hook: tray, control dispatch and close policy live outside Home.
-        shell::attach(console.clone(), window, &args, cx);
+        if !capture { shell::attach(console.clone(), window, &args, cx); }
         // controller shortcuts, Task View, the pad as a mouse
-        pad_shortcuts::attach(console.clone(), shared.clone(), cx);
+        if !capture { pad_shortcuts::attach(console.clone(), shared.clone(), cx); }
         console.update(cx, |c, _| c.pads = Some(shared.clone()));
         // Do not cover a recovery warning with a tour, release card or startup update toast.
         if normal_startup {
             console.update(cx, |c, cx| c.check_updates_quietly(cx));
-            // the first start after an update: its news wait for the app to be in front
-            console.update(cx, |c, _| c.prepare_whats_new());
+            console.update(cx, |c, _| c.prepare_welcome());
             // the opening, over the first screen (only when the window opens to be used)
             console.update(cx, |c, cx| c.begin_intro(show_home, cx));
-            // first run of 2.0: the tour (only with the window shown)
-            console.update(cx, |c, cx| if show_home && !c.config.tour_done && c.pending_whats_new.is_none() { c.start_tour(cx) });
         }
         // Show the welcome as soon as the opening finishes, without waiting for the clock tick.
-        if console.read(cx).pending_whats_new.is_some() && show_home {
+        if show_home && console.read(cx).has_pending_welcome() {
             let welcome = console.clone();
             cx.spawn(async move |cx| {
                 while welcome.read_with(cx, |c, _| c.intro.is_some()) {
                     cx.background_executor().timer(Duration::from_millis(100)).await;
                 }
-                let visible = window.update(cx, |_, w, _| cm_platform::pad_win::window_visible(w)).unwrap_or(false);
-                welcome.update(cx, |c, cx| c.promote_whats_new(visible, cx));
+                let visible = window.update(cx, |_, w, _| (capture || w.is_window_active()) && cm_platform::pad_win::window_visible(w)).unwrap_or(false);
+                welcome.update(cx, |c, cx| c.show_pending_welcome(visible, cx));
             }).detach();
         }
         let mut rx = rx;
         let c = console.clone();
         cx.spawn(async move |cx| {
             while let Some(ev) = rx.next().await {
+                if capture { continue; }
                 // in a session the app is out of the way: input only counts once ☰ is held
                 let (in_session, guide_open, w) = c.read_with(cx, |con, _| (con.running.is_some(), matches!(con.view, home::View::Guide { .. }), con.window));
                 sound::from_controller(|| match ev {
@@ -207,10 +232,13 @@ fn main() {
                             }
                         });
                     }
-                    input::Input::Press(_) if in_session && !c.read_with(cx, |con, _| con.app_in_front) => {}
-                    // hidden in the tray, or the pad is busy as a mouse or driving Task View
-                    input::Input::Press(_) if !guide_open && pad_shortcuts::swallow_press(&shared, in_session) => {}
-                    input::Input::Press(p) => c.update(cx, |con, cx| con.press(p, cx)),
+                    input::Input::Press(p) | input::Input::Repeat(p) => {
+                        if in_session && !c.read_with(cx, |con, _| con.app_in_front) { return; }
+                        // Hidden in the tray, or the pad is busy as a mouse or driving Task View.
+                        if !guide_open && pad_shortcuts::swallow_press(&shared, in_session) { return; }
+                        if matches!(ev, input::Input::Repeat(_)) && c.read_with(cx, |con, _| con.blocks_repeat()) { return; }
+                        c.update(cx, |con, cx| con.press(p, cx));
+                    }
                     ev @ (input::Input::Shortcut(_) | input::Input::Connected) => pad_shortcuts::on_event(&c, w, &shared, &ev, cx),
                     input::Input::Controller(name) => c.update(cx, |con, cx| { con.controller = name; cx.notify(); }),
                     input::Input::Battery(list) => c.update(cx, |con, cx| con.set_batteries(list, cx)),
@@ -221,14 +249,14 @@ fn main() {
         }).detach();
         cx.spawn(async move |cx| loop {
             cx.background_executor().timer(Duration::from_secs(5)).await;
-            let visible = window.update(cx, |_, w, _| cm_platform::pad_win::window_visible(w)).unwrap_or(true);
+            let (visible, active) = window.update(cx, |_, w, _| (cm_platform::pad_win::window_visible(w), capture || w.is_window_active())).unwrap_or((true, false));
             console.update(cx, |con, cx| {
                 con.tick(cx);
                 // With --tray a five-second toast at startup would expire before the first visit.
                 if visible && con.running.is_none() {
                     if let Some(warning) = startup_warning.take() { con.show_toast(warning, cx); }
                 }
-                con.promote_whats_new(visible, cx);
+                con.show_pending_welcome(visible && active, cx);
                 con.sounds.close_when_idle();
             });
             if visible && console.read_with(cx, |con, _| con.tab == 1 && con.running.is_none()) {

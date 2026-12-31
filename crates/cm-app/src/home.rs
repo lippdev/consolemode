@@ -20,7 +20,7 @@ use crate::welcome::WelcomeTarget;
 
 /// What is on screen besides the tabs.
 #[derive(Clone, Copy, PartialEq)]
-pub enum View { Home, CardMenu { sel: usize }, Moving, Guide { sel: usize }, Launch { step: usize }, Confirm, Tour { step: usize } }
+pub enum View { Home, CardMenu { sel: usize }, Moving, Guide { sel: usize }, Launch { step: usize }, Confirm, Tour { step: usize }, Support }
 
 /// A running console session, as the UI sees it.
 pub struct Running {
@@ -144,12 +144,13 @@ pub struct Console {
     /// A short message at the top (session ended, a problem), and when it appeared.
     pub(crate) toast: Option<(String, std::time::Instant)>,
     pub(crate) window: Option<gpui::AnyWindowHandle>,
+    pub(crate) presentation: crate::window_mode::Presentation,
     /// False while a session runs and the app stepped aside: the controller belongs to the game
     /// then, except holding ☰.
     pub(crate) app_in_front: bool,
     pub(crate) hardware: crate::hardware::Hardware,
     pub items: Vec<Item>,
-    /// Recent Steam games kept aside while "Mostrar jogos da Steam na Início" is off (the default).
+    /// Recent Steam games kept aside while "Mostrar jogos da Steam no Início" is off (the default).
     pub(crate) hidden_games: Vec<Item>,
     pub steam_icon: Option<Arc<RenderImage>>,
     pub focus: usize,
@@ -159,23 +160,27 @@ pub struct Console {
     pub controller: Option<String>,
     /// Batteries of the connected pads and the low-battery warnings already given (battery.rs).
     pub(crate) batteries: Vec<cm_core::controller_battery::BatteryReading>,
-    /// The session menu's tour in progress, and whether Sistema asked for it (it starts when the menu is on screen).
-    /// The opening on screen (intro.rs) and how many have run (restarts its animation).
+    /// A first run in the tray or via a launch command waits for a visible Home.
+    pub(crate) pending_support: bool,
+    pub(crate) pending_tour_step: Option<usize>,
     /// "What's new" after an update: waiting for the app to be in front and idle, and on screen (whats_new.rs).
-    pub(crate) pending_whats_new: Option<cm_core::release_notes::Notice>,
-    pub(crate) whats_new: Option<cm_core::release_notes::Notice>,
+    pub(crate) pending_whats_new: Option<crate::whats_new::Changelog>,
+    pub(crate) whats_new: Option<crate::whats_new::Changelog>,
     /// Controller wake (Sistema → Controles): what was read and whether a reading or turning on is running.
     pub(crate) wake: crate::wake::WakeState,
     /// Sistema → TV → Testar a TV is talking to the TV.
     pub(crate) tv_testing: bool,
     /// The diagnostic report is being gathered (report.rs).
     pub(crate) report_busy: bool,
+    pub(crate) feedback: Option<crate::feedback::Draft>,
+    pub(crate) opening_browser: bool,
     /// The session menu's "Apps": ControlFS and JoyChromium, installed or installing (helper_apps.rs).
     pub(crate) helper_rows: [cm_core::helper_apps::Row; 2],
     /// Sistema → Atalhos: a combo being recorded from the controller (pad_shortcuts.rs).
     pub(crate) shortcut_capture: Option<crate::pad_shortcuts::Recording>,
     /// The controller thread's shared state: the session menu asks it to open Task View (pad_shortcuts.rs).
     pub(crate) pads: Option<crate::pad_shortcuts::Shared>,
+    /// The opening on screen (intro.rs) and how many have run (restarts its animation).
     pub(crate) intro: Option<crate::intro::Intro>,
     pub(crate) intro_run: usize,
     pub(crate) guide_tour: Option<crate::guide_tour::GuideTour>,
@@ -244,7 +249,7 @@ pub struct Console {
 }
 
 impl Console {
-    pub fn new(items: Vec<Item>, steam_icon: Option<Arc<RenderImage>>, mut config: Config, paths: Paths, cx: &mut Context<Self>) -> Self {
+    pub fn new(items: Vec<Item>, steam_icon: Option<Arc<RenderImage>>, mut config: Config, paths: Paths, mode: cm_core::config::WindowMode, cx: &mut Context<Self>) -> Self {
         config.custom_apps = cm_core::custom_apps::entries(&config);
         let (mut games, mut items): (Vec<Item>, Vec<Item>) = items.into_iter().partition(|i| matches!(i, Item::Game(..)));
         // games the user hid stay out; the ones they moved keep their place (the rest by last played)
@@ -273,9 +278,10 @@ impl Console {
         sounds.volume = config.sound_volume;
         Self {
             save_failed: Default::default(), tray_available: false,
+            presentation: crate::window_mode::Presentation::new(mode),
             custom_editor: None, picking_app: false, running: None, return_to_pc_pending: false, toast: None, window: None, app_in_front: true, hardware,
-            config, paths, items, hidden_games: games, steam_icon, focus: 0, tab: 0, controller: None, batteries: Vec::new(), battery_alarms: HashMap::new(), guide_tour: None, guide_from_tray: false, intro: None, intro_run: 0, wake: Default::default(), report_busy: false, tv_testing: false, helper_rows: Default::default(), shortcut_capture: None, pads: None, pending_whats_new: None, whats_new: None, clock: cm_platform::local_time(), now: unix_now(),
-            welcome_target: None, welcome_scroll: Default::default(),
+            config, paths, items, hidden_games: games, steam_icon, focus: 0, tab: 0, controller: None, batteries: Vec::new(), battery_alarms: HashMap::new(), guide_tour: None, guide_from_tray: false, intro: None, intro_run: 0, wake: Default::default(), report_busy: false, feedback: None, tv_testing: false, helper_rows: Default::default(), shortcut_capture: None, pads: None, pending_whats_new: None, whats_new: None, clock: cm_platform::local_time(), now: unix_now(),
+            opening_browser: false, pending_support: false, pending_tour_step: None, welcome_target: None, welcome_scroll: Default::default(),
             view: View::Home, session, system, nav: Nav::default(),
             game_opts, pinned, volume: 60, launch_task: None, guide_row: 0, windows_focused: false, guide_windows: Vec::new(), live_thumbs: Default::default(), session_vrr: None, session_fps: 0, session_hdr: None,
             prev_focus: 0, prev_tab: 0, tab_anim: 0, tab_dir: 1., menu_anim: 0, exiting: None, exit_anim: 0, exit_task: None,
@@ -287,9 +293,14 @@ impl Console {
 
     pub fn focus_handle(&self) -> &FocusHandle { &self.focus_handle }
 
+    pub(crate) fn blocks_repeat(&self) -> bool {
+        self.whats_new.is_some() || matches!(self.view, View::Support | View::Tour { .. })
+    }
+
     pub fn press(&mut self, p: Pad, cx: &mut Context<Self>) {
         // any press skips the opening
         if self.skip_intro(cx) { return; }
+        if self.feedback.is_some() { return self.feedback_press(p, cx); }
         if self.whats_new_press(p, cx) { return; }
         if self.custom_press(p, cx) { return; }
         if self.tour_press(p, cx) { return; }
@@ -564,23 +575,27 @@ impl Render for Console {
         let ui = Ui::for_viewport(window.viewport_size());
         cm_ui::set_device_scale(window.scale_factor());
         // the opening is over everything, whatever is under it
-        let stage = self.stage(window, cx);
+        // The native control areas use logical pixels, the tabs use design units.
+        // Keep the drag strip above the tabs even in a small, high-DPI window.
+        let bar_height = if window.is_fullscreen() { 0. } else { (40. * ui.scale).min(28.) };
+        let stage = self.stage(window, bar_height, cx);
         stage.children(self.intro_view(&ui, cx))
-            .when(!window.is_fullscreen(), |stage| stage.child(Self::window_bar(window)))
+            .when(bar_height > 0., |stage| stage.child(Self::window_bar(window, bar_height)))
     }
 }
 
 impl Console {
-    fn window_bar(window: &Window) -> Div {
+    fn window_bar(window: &Window, height: f32) -> Div {
         use gpui::WindowControlArea::{Close, Drag, Max, Min};
 
+        let scale = height / 28.;
         let maximize = if window.is_maximized() { "\u{e923}" } else { "\u{e922}" };
         let button = |id: &'static str, area, icon: &'static str, hover| {
             div().id(id).occlude().window_control_area(area)
-                .w(gpui::px(44.)).h_full().flex().items_center().justify_center()
-                .text_size(gpui::px(10.)).hover(move |s| s.bg(hover)).child(icon)
+                .w(gpui::px(44. * scale)).h_full().flex().items_center().justify_center()
+                .text_size(gpui::px(10. * scale)).hover(move |s| s.bg(hover)).child(icon)
         };
-        div().absolute().top_0().left_0().right_0().h(gpui::px(28.)).flex()
+        div().absolute().top_0().left_0().right_0().h(gpui::px(height)).flex()
             .font_family("Segoe MDL2 Assets").text_color(color::ink())
             .child(div().flex_1().h_full().window_control_area(Drag))
             .child(button("window-min", Min, "\u{e921}", color::white(0.15)))
@@ -588,14 +603,20 @@ impl Console {
             .child(button("window-close", Close, "\u{e8bb}", gpui::rgb(0xc42b36).into()))
     }
 
-    fn stage(&mut self, window: &mut Window, cx: &mut Context<Self>) -> gpui::Stateful<Div> {
+    fn stage(&mut self, window: &mut Window, bar_height: f32, cx: &mut Context<Self>) -> gpui::Stateful<Div> {
         let ui = Ui::for_viewport(window.viewport_size());
         if !self.painted { self.painted = true; crate::startup_log("first render"); }
         let mut stage = div()
             .id("console")
             .track_focus(&self.focus_handle)
-            .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
+            .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
+                if e.keystroke.key == "f11" && !e.keystroke.modifiers.modified() {
+                    if !e.is_held { this.toggle_window_mode(cx); }
+                    return;
+                }
                 if this.skip_intro(cx) { return; }
+                if e.is_held && this.blocks_repeat() { return; }
+                if this.feedback.is_some() && (this.feedback_key(e, window, cx) || e.is_held) { return; }
                 if this.custom_key(e, cx) { return; }
                 let p = match e.keystroke.key.as_str() {
                     "left" => Pad::Left, "right" => Pad::Right, "up" => Pad::Up, "down" => Pad::Down,
@@ -608,17 +629,21 @@ impl Console {
             // right click = the controller's options button: the focused card's menu on Home;
             // with a menu open it closes it, like B
             .on_mouse_down(MouseButton::Right, cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                if this.view == View::Home && this.tab == 0 { this.open_card_menu(cx) } else { this.press(Pad::B, cx) }
+                if this.whats_new.is_none() && this.view == View::Home && this.tab == 0 { this.open_card_menu(cx) } else { this.press(Pad::B, cx) }
             }))
             .size_full()
             .relative()
             .overflow_hidden()
-            .font_family(cm_ui::FONT)
+            .font(crate::i18n::ui_font())
             .text_color(color::ink());
 
         if !matches!(self.view, View::Guide { .. }) {
             stage = stage.bg(color::stage());
         }
+        if self.feedback.is_some() && self.view == View::Home && self.tab == 2 {
+            return stage.child(self.background(&ui, true, false)).child(self.feedback_view(&ui, cx)).children(self.toast_view(&ui));
+        }
+        self.feedback = None;
         if self.custom_editor.is_some() { let editor = self.custom_editor_view(&ui, cx); return stage.child(self.background(&ui, true, false)).child(editor).children(self.toast_view(&ui)); }
         match self.view {
             View::Launch { step } => return stage.child(self.background(&ui, false, false)).child(self.launch_view(&ui, step)).child(self.hints(&ui, cx)).children(self.toast_view(&ui)),
@@ -633,21 +658,25 @@ impl Console {
             el.with_animation(("tab-in", anim), motion::out(motion::TAB), move |el, t| el.opacity(t).left(ui.u(dir * d * (1. - t)))).into_any_element()
         };
         if self.tab == 0 {
-            let bg = self.background(&ui, true, window.is_window_active());
+            let bg = self.background(&ui, true, window.is_window_active() && self.whats_new.is_none());
             let bg: gpui::AnyElement = if anim == 0 { bg.into_any_element() } else { bg.with_animation(("tab-bg", anim), motion::out(motion::TAB), |el, t| el.opacity(t)).into_any_element() };
             let home = self.home(&ui, cx);
             stage = stage.child(bg).child(enter(home));
             if let View::CardMenu { sel } = self.view { stage = stage.child(self.card_menu_view(&ui, sel, true, cx)); }
             if let (View::Home, Some(View::CardMenu { sel })) = (self.view, self.exiting) { stage = stage.child(self.card_menu_view(&ui, sel, false, cx)); }
         } else {
-            let s = self.settings_view(&ui, cx);
+            let s = self.settings_view(&ui, window, cx);
             stage = stage.child(enter(s));
         }
-        stage = stage.child(self.top_bar(&ui, cx)).child(self.hints(&ui, cx));
+        stage = stage.child(self.top_bar(&ui, cx));
+        if !matches!(self.view, View::Tour { .. } | View::Support) && self.whats_new.is_none() {
+            stage = stage.child(self.hints(&ui, cx));
+        }
         if let Some(rec) = self.recording_view(&ui, cx) { stage = stage.child(rec); }
         if let (View::Home, Some(View::Guide { sel })) = (self.view, self.exiting) { stage = stage.child(self.guide_view(&ui, sel, false, cx)); }
-        if let View::Tour { step } = self.view { stage = stage.child(self.tour_view(&ui, step, cx)); }
-        if let Some(card) = self.whats_new_view(&ui, cx) { stage = stage.child(card); }
+        if let View::Tour { step } = self.view { stage = stage.child(self.tour_view(&ui, step, bar_height, cx)); }
+        if self.view == View::Support { stage = stage.child(self.support_view(&ui, bar_height, cx)); }
+        if let Some(card) = self.whats_new_view(&ui, window, bar_height, cx) { stage = stage.child(card); }
         stage.children(self.toast_view(&ui))
     }
 }

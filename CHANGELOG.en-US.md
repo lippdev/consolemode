@@ -4,10 +4,23 @@ English (US) release notes, mirroring CHANGELOG.md (Brazilian Portuguese). Befor
 
 ## [Unreleased]
 
-- The next 2.0 preview can offer the stable release. The app checks that the installer and its SHA-256 belong to the same release and defers installation if a session starts during the download.
+## [2.0.0-beta.5]
+
+- Fixed a crash when opening Ko-fi, the GitHub feedback form or other external links on Windows. If the browser fails to open, the invitation or your draft stays available.
+- In **System → Appearance → Window and theme**, choose **Windowed**, **Maximized** or **Borderless fullscreen**. **F11** toggles fullscreen. Console Mode remembers your choice and restores the previous mode when you leave fullscreen. Closing the session menu now keeps a previously hidden window hidden. (#248)
+- A nine-step tour introduces the app on first use. If you’re upgrading from an earlier 2.0 beta, a seven-step tour walks you through the new features and fixes in Beta 5. Press **X** to switch between the tour and the illustrated summary, or **Y** to go to the featured setting. Revisit the changes in **System → Updates → See what's new**.
+- Window controls now stay clear of the clock and tabs in small windows at high display scales.
+- The 2.0 Beta 5 preview adds Japanese, Korean, Simplified Chinese and Traditional Chinese to the Windows app and installer. Switch immediately in **System → Language**. Updates keep your existing language preference.
+- In **System → Feedback and support**, pick one of 12 common problems with a controller or describe what happened in the app. You can also suggest an improvement, star the project on GitHub or support it on [Ko-fi](https://ko-fi.com/lippdev). Optionally include up to five recent events in the draft for review on GitHub. Full diagnostics are still available for local export in **System → About**.
+- Each profile, including existing beta profiles, sees an optional Ko-fi invitation once, right after startup and before the tour or release notes. Scan the QR code, open the link or continue without donating. Settings now keep the selected option above the footer when resizing the window.
+- Fixed handling of malformed Steam cache data when listing games on Home.
+
+- Beta 5 can offer the stable release. The app checks that the installer and its SHA-256 belong to the same release and defers installation if a session starts during the download.
 - Unreadable profiles are protected against overwrites. Editing one game option preserves other imported settings. Log rotation now handles multibyte characters, and diagnostic reports hide URLs.
 - The Home background preference now works. You can require picture confirmation every session. Confirmation is remembered only when you reply in time and the requested mode is active. We removed inactive vibration and scaling controls and clarified that the previous audio output is restored.
 - Choose the default launcher for WakeOn, the 1 Click shortcut and `consolemode://start` in the launcher menu. Optionally return to the tray after a successful restore. If display restoration fails alongside audio, HDR or VRR, unfinished steps remain available for recovery. If the FPS limit or desktop icon visibility cannot be restored, the app keeps a backup and shows a warning. (#242)
+
+## Earlier 2.0 previews
 
 - In 2.0 Beta 4, an incomplete display restore no longer blocks new sessions when a primary display is active. Console Mode keeps the backup, retries the selected display mode within the projector timeout, and honors “Close the launcher too” for Playnite windows it opened. (#242)
 

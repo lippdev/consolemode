@@ -23,6 +23,11 @@ GPUI core already supports demand-driven platforms (`PlatformWindow::frame_waker
 Measured on the owner's PC (240 Hz monitor), app idle on the Home: 22–80 M CPU cycles/s before,
 6–8 M after (QueryProcessCycleTime, 30 s windows).
 
+**Restore a hidden window without showing it.** In `window.rs`, a window that
+is already fullscreen can leave that mode while hidden. The queued restore
+keeps the current `WS_VISIBLE` bit. Closing the session menu from the tray
+can then restore the previous frame and bounds without reopening the app.
+
 ## Updating GPUI
 
 When the GPUI pin moves, copy the new `crates/gpui_windows` over this folder, re-apply the changes

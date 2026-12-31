@@ -136,12 +136,35 @@ pub fn set_topmost(window: &gpui::Window, on: bool) {
     unsafe { let _ = SetWindowPos(h, Some(if on { HWND_TOPMOST } else { HWND_NOTOPMOST }), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW); }
 }
 
-/// Puts the window on a screen's rectangle (left, top, right, bottom, in pixels), above everything, shown. A
-/// window that is full screen stays on the screen it is on: leave full screen before moving it.
-pub fn move_window_to(window: &gpui::Window, rect: (i32, i32, i32, i32)) {
-    use windows::Win32::UI::WindowsAndMessaging::{HWND_TOPMOST, SWP_SHOWWINDOW, SetWindowPos};
+/// Physical screen coordinates (left, top, right, bottom).
+pub type ScreenRect = (i32, i32, i32, i32);
+
+pub fn window_rect(window: &gpui::Window) -> Option<ScreenRect> {
+    use windows::Win32::{Foundation::RECT, UI::WindowsAndMessaging::GetWindowRect};
+    let mut r = RECT::default();
+    unsafe { GetWindowRect(hwnd(window)?, &mut r) }.ok()?;
+    Some((r.left, r.top, r.right, r.bottom))
+}
+
+/// Move only the borderless surface. GPUI must already have saved the
+/// original window placement, otherwise it would restore the screen rectangle.
+pub fn move_window_to(window: &gpui::Window, rect: ScreenRect) {
+    use windows::Win32::{Foundation::RECT,
+        Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromRect},
+        UI::WindowsAndMessaging::{GetWindowRect, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos}};
+    if !window.is_fullscreen() { return; }
     let Some(h) = hwnd(window) else { return };
-    unsafe { let _ = SetWindowPos(h, Some(HWND_TOPMOST), rect.0, rect.1, (rect.2 - rect.0).max(320), (rect.3 - rect.1).max(240), SWP_SHOWWINDOW); }
+    let (left, top, right, bottom) = rect;
+    let mut info = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+    let mut current = RECT::default();
+    unsafe {
+        // A TV may have disconnected or changed resolution during the session.
+        let monitor = MonitorFromRect(&RECT { left, top, right, bottom }, MONITOR_DEFAULTTONEAREST);
+        if !GetMonitorInfoW(monitor, &mut info).as_bool() { return; }
+        if GetWindowRect(h, &mut current).is_ok() && current == info.rcMonitor { return; }
+        let RECT { left, top, right, bottom } = info.rcMonitor;
+        let _ = SetWindowPos(h, None, left, top, right - left, bottom - top, SWP_NOACTIVATE | SWP_NOZORDER);
+    }
 }
 
 /// Brings a minimized window back (ShowWindow SW_RESTORE): activating alone leaves it minimized.

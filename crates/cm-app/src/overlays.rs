@@ -251,6 +251,7 @@ impl Console {
     pub(crate) fn overlay_press(&mut self, p: Pad, cx: &mut Context<Self>) -> bool {
         match self.view {
             View::Home | View::Tour { .. } => return false,
+            View::Support => self.support_press(p, cx),
             View::Confirm => {
                 if let Some(r) = &self.running {
                     let yes = p == Pad::A;
@@ -652,6 +653,9 @@ impl Console {
             self.live_thumbs.borrow_mut().clear();
             let in_session = self.running.is_some();
             let from_tray = std::mem::take(&mut self.guide_from_tray);
+            if !in_session && !from_tray && !returning_to_desktop && target_window.is_none() {
+                self.show_pending_welcome(true, cx);
+            }
             if in_session || from_tray || target_window.is_some() {
                 self.app_in_front = false;
             }
@@ -689,6 +693,14 @@ impl Console {
             let _ = this.update(cx, |c, cx| { c.exiting = None; cx.notify(); });
         }));
         cx.notify();
+    }
+
+    pub(crate) fn show_default_launcher_option(&mut self, index: usize, cx: &mut Context<Self>) {
+        if !matches!(self.items.get(index), Some(Item::Launcher(_))) { return; }
+        self.set_tab(0, cx);
+        self.click_card_focus(index, cx);
+        self.open_card_menu(cx);
+        self.view = View::CardMenu { sel: self.launcher_options_len() };
     }
 
     pub(crate) fn open_card_menu(&mut self, cx: &mut Context<Self>) {
@@ -734,6 +746,12 @@ impl Console {
 
     pub(crate) fn open_guide(&mut self, cx: &mut Context<Self>) {
         if matches!(self.view, View::Launch { .. } | View::Confirm) { return; }
+        // A menu shortcut can temporarily cover an in-progress walkthrough.
+        if let View::Tour { step } = self.view {
+            self.pending_tour_step = Some(step);
+            self.tab = 0;
+            self.nav = Default::default();
+        }
         if let Some(w) = self.window {
             if !matches!(self.view, View::Guide { .. }) {
                 self.guide_from_tray = w.update(cx, |_, win, _| !cm_platform::pad_win::window_visible(win)).unwrap_or(false);
@@ -749,6 +767,7 @@ impl Console {
         self.sounds.play(Sound::Confirm);
         self.on_guide_opened(cx);
         if let Some(w) = self.window {
+            let generation = self.menu_anim;
             cx.spawn(async move |this, cx| {
                 let _ = cx.update_window(w, |_, w, _| {
                     cm_platform::shell_win::show_window(w);
@@ -756,7 +775,7 @@ impl Console {
                     crate::stage::over_game(w);
                 });
                 cx.background_executor().timer(Duration::from_millis(150)).await;
-                let still_guide = this.read_with(cx, |c, _| matches!(c.view, View::Guide { .. })).unwrap_or(false);
+                let still_guide = this.read_with(cx, |c, _| c.menu_anim == generation && matches!(c.view, View::Guide { .. })).unwrap_or(false);
                 if still_guide {
                     let _ = cx.update_window(w, |_, w, _| {
                         w.set_background_appearance(gpui::WindowBackgroundAppearance::Blurred);
@@ -841,7 +860,7 @@ impl Console {
             automation: c.session_automation.clone(),
         };
         if self.intro.take().is_some() { self.sounds.stop_boot(); }
-        if let Some(notice) = self.whats_new.take() { self.pending_whats_new = Some(notice); }
+        self.defer_welcome_for_session();
         self.dropdown = None;
         let desk = crate::desk::pick(&self.paths.data_dir);
         let simulated = desk.simulated();
@@ -849,6 +868,7 @@ impl Console {
         // Capture the immutable session identity for shell status.
         let (shell_focus, shell_launcher) = (plan.focus.clone(), plan.launcher.clone());
         let usage_key = self.items[self.focus].usage_key();
+        let home_screen = self.presentation.home_screen();
         let handle = crate::engine::start(plan, desk, journal);
         self.running = Some(crate::home::Running { use_fse, started: std::time::Instant::now(), commands: handle.commands,
             simulated, setup_key, shell_focus, shell_launcher, legacy: Default::default(), waiting_seconds: 0 });
@@ -923,11 +943,12 @@ impl Console {
                     cx.notify();
                 });
                 if let (Some(rect), Some(w)) = (confirm, window) {
-                    // "Está vendo esta tela?" belongs on the game screen, over everything: the window goes there first, full
-                    // screen a moment later (see stage.rs); the launcher stepping aside puts it away afterwards, as before
-                    let _ = cx.update_window(w, |_, w, _| crate::stage::confirm_on_game_screen(w, rect));
-                    cx.background_executor().timer(Duration::from_millis(200)).await;
-                    let _ = cx.update_window(w, |_, w, _| crate::stage::over_game_fullscreen(w));
+                    let _ = cx.update_window(w, |_, w, cx| {
+                        // Let GPUI save the original placement before moving to the game display.
+                        cm_platform::restore_window(w);
+                        crate::stage::over_game_fullscreen(w);
+                        let _ = this.update(cx, |c, _| c.target_screen(w, rect));
+                    });
                 }
                 if running {
                     // the launcher takes the screen: the app steps aside (the session menu brings it back)
@@ -949,9 +970,10 @@ impl Console {
                         break;
                     }
                     if let Some(w) = window {
-                        let _ = cx.update_window(w, |_, w, _| {
+                        let _ = cx.update_window(w, |_, w, cx| {
                             w.set_background_appearance(gpui::WindowBackgroundAppearance::Opaque);
                             if to_tray { crate::stage::back_to_tray(w); } else { crate::stage::back_home(w); }
+                            let _ = this.update(cx, |c, _| c.target_screen(w, home_screen));
                         });
                         if to_tray { break; }
                         cx.background_executor().timer(Duration::from_millis(250)).await;
@@ -1084,13 +1106,13 @@ impl Console {
                 .child(item(5, glyph::SETTINGS, t("Processo a acompanhar"), small(app.watch_process.clone()), cx))
                 .child(sep())
                 .child(item(6, glyph::SWAP_HORIZ, t("Mover na fileira"), div().into_any_element(), cx))
-                .child(item(7, glyph::VISIBILITY_OFF, t("Remover da Início"), div().into_any_element(), cx));
+                .child(item(7, glyph::VISIBILITY_OFF, t("Remover do Início"), div().into_any_element(), cx));
         } else if let Some(g) = game {
             let pin = if self.pinned.contains(&g.app_id) { t("Ligado") } else { t("Desligado") };
             menu = menu.child(sep())
                 .child(item(5, glyph::SWAP_HORIZ, t("Mover na fileira"), div().into_any_element(), cx))
-                .child(item(6, glyph::PUSH_PIN, t("Fixar na Início"), small(pin.into()), cx))
-                .child(item(7, glyph::VISIBILITY_OFF, t("Esconder da Início"), div().into_any_element(), cx));
+                .child(item(6, glyph::PUSH_PIN, t("Fixar no Início"), small(pin.into()), cx))
+                .child(item(7, glyph::VISIBILITY_OFF, t("Esconder do Início"), div().into_any_element(), cx));
         } else if let Item::Launcher(l) = &self.items[self.focus] {
             if matches!(l.kind, cm_core::session::Launcher::BigPicture | cm_core::session::Launcher::Playnite) {
                 let close_lbl = if self.config.close_steam_on_restore { t("Ligado") } else { t("Desligado") };
@@ -1326,6 +1348,7 @@ impl Console {
     pub(crate) fn overlay_hints(&self) -> Option<(Vec<(Pad, Glyph, &'static str)>, Vec<(Pad, Glyph, &'static str)>)> {
         Some(match self.view {
             View::Home | View::Tour { .. } => return None,
+            View::Support => (vec![], vec![]),
             View::Launch { .. } if self.running.as_ref().is_some_and(|r| r.waiting_seconds > 0) =>
                 (vec![(Pad::B, Glyph::Text("B"), t("Cancelar"))], vec![]),
             View::Launch { .. } => (vec![], vec![]),

@@ -7,8 +7,6 @@ use gpui::Window;
 
 /// The window went full screen for the session menu (it was a normal window before).
 static MADE_FULLSCREEN: AtomicBool = AtomicBool::new(false);
-/// It was full screen already (`--fullscreen`) when the confirm screen had to move it to the game screen.
-static WAS_FULLSCREEN: AtomicBool = AtomicBool::new(false);
 static HOME_FULLSCREEN: AtomicBool = AtomicBool::new(false);
 pub fn is_gaming_home() -> bool { HOME_FULLSCREEN.load(Ordering::Relaxed) }
 
@@ -19,7 +17,6 @@ pub fn gaming_home(w: &mut Window) {
         HOME_FULLSCREEN.store(true, Ordering::Relaxed);
     }
     MADE_FULLSCREEN.store(false, Ordering::Relaxed);
-    WAS_FULLSCREEN.store(false, Ordering::Relaxed);
     if !w.is_fullscreen() { w.toggle_fullscreen(); }
 }
 
@@ -40,24 +37,10 @@ pub fn over_game(w: &mut Window) {
 
 /// Second half of `over_game`, a moment later (once Windows has restored the window).
 pub fn over_game_fullscreen(w: &mut Window) {
+    // Show it first. GPUI defers a hidden window's initial placement.
+    cm_platform::set_topmost(w, true);
     // a window that was full screen to begin with stays so at the end (back_home only undoes what was made here)
-    if !w.is_fullscreen() { w.toggle_fullscreen(); MADE_FULLSCREEN.store(!WAS_FULLSCREEN.load(Ordering::Relaxed), Ordering::Relaxed); }
-    cm_platform::set_topmost(w, true);
-    cm_platform::force_foreground(w);
-}
-
-/// "Está vendo esta tela?": the window goes to the game screen (its rectangle in pixels) above everything, in front.
-/// Full screen comes a moment later (`over_game_fullscreen`): a full screen window stays on the screen it was on,
-/// so one that already is full screen leaves it first and comes back on the right screen.
-pub fn confirm_on_game_screen(w: &mut Window, rect: Option<(i32, i32, i32, i32)>) {
-    cm_platform::restore_window(w);
-    if w.is_fullscreen() {
-        if !MADE_FULLSCREEN.load(Ordering::Relaxed) { WAS_FULLSCREEN.store(true, Ordering::Relaxed); }
-        w.toggle_fullscreen();
-        MADE_FULLSCREEN.store(false, Ordering::Relaxed);
-    }
-    if let Some(r) = rect { cm_platform::move_window_to(w, r); }
-    cm_platform::set_topmost(w, true);
+    if !w.is_fullscreen() { w.toggle_fullscreen(); MADE_FULLSCREEN.store(true, Ordering::Relaxed); }
     cm_platform::force_foreground(w);
 }
 
@@ -78,14 +61,14 @@ pub fn back_home(w: &mut Window) {
 /// Leave the guide's full screen without activating a minimized window over the desktop.
 pub fn back_to_tray(w: &mut Window) {
     cm_platform::set_topmost(w, false);
-    cm_platform::shell_win::hide_window(w);
-    reset_session_fullscreen(w);
+    // SetWindowPos on a minimized window moves its icon instead of its
+    // restored bounds. Leave that transition pending until Home is visible.
+    if cm_platform::shell_win::window_on_desktop(w) { reset_session_fullscreen(w); }
     cm_platform::shell_win::hide_window(w);
 }
 
-fn reset_session_fullscreen(w: &mut Window) {
+pub fn reset_session_fullscreen(w: &Window) {
     if MADE_FULLSCREEN.swap(false, Ordering::Relaxed) && w.is_fullscreen() { w.toggle_fullscreen(); }
-    WAS_FULLSCREEN.store(false, Ordering::Relaxed);
 }
 
 /// In front: topmost for a moment so it lands above a full-screen game left open, then a normal window.

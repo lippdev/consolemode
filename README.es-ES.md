@@ -7,6 +7,7 @@ Convierte tu PC con Windows en una **consola** con un clic: enfoca la TV, apaga 
 ![Windows](https://img.shields.io/badge/Windows-10%2F11-blue)
 ![Versión](https://img.shields.io/github/v/release/lippdev/consolemode?label=versi%C3%B3n&color=brightgreen)
 ![Licencia](https://img.shields.io/github/license/lippdev/consolemode)
+[![Apoyar el proyecto en Ko-fi](assets/ko-fi-badge.svg)](https://ko-fi.com/lippdev)
 
 https://github.com/user-attachments/assets/9f244c06-76e5-4ccb-ab66-e637eae900ec
 
@@ -48,14 +49,21 @@ Los atajos del mando los eliges tú: al principio no hay ninguno activado, el re
 - **Menú de la sesión** sobre el juego: cambia o cierra las ventanas abiertas, ajusta volumen, resolución, audio, FPS y HDR, oculta el puntero del ratón o muévelo con el mando, y explora tus archivos con [ControlFS](https://github.com/nextestudios/ControlFS) y la web con [JoyChromium](https://github.com/lippdev/joychromium)
 - Una interfaz al estilo de las consolas, hecha para la TV, que también funciona con ratón y teclado (pantalla completa, mandos de Xbox y PlayStation, pestañas con LB/RB, un fondo de pantalla propio o tus portadas de Steam de fondo), con un recorrido guiado la primera vez que la abres
 - Automatización con los enlaces `consolemode://start` / `stop` / `menu` (Stream Deck, scripts) y una [API de control local](docs/GUIDE.es-ES.md#api-de-control-local)
-- Inglés, portugués, español, alemán, francés y ruso
+- Inglés, portugués, español, alemán, francés y ruso. La beta de Windows también ofrece japonés, coreano, chino simplificado y chino tradicional en **Sistema → Idioma**.
 
 Las novedades de cada versión están en el [CHANGELOG.en-US.md](CHANGELOG.en-US.md) (en inglés).
+
+## Apoya el proyecto
+
+Console Mode es gratuito. Si ahora te resulta más fácil jugar en la tele y te apetece invitarme a un café, visita [ko-fi.com/lippdev](https://ko-fi.com/lippdev). Tu apoyo me ayuda a pagar las herramientas de IA que uso para desarrollar la aplicación.
+
+[![Código QR para apoyar el proyecto en Ko-fi](assets/ko-fi-qr.svg)](https://ko-fi.com/lippdev)
 
 ## Más
 
 - [Guía](docs/GUIDE.es-ES.md): modos y restauración, API de control, HDR/VRR/FPS, solución de problemas
-- **Comentarios:** el botón junto a Ajustes en la aplicación, o [este formulario](https://github.com/lippdev/consolemode/issues/new?template=feedback.yml). Una ⭐ ayuda a que otros jugadores de sofá encuentren el proyecto.
+- En la beta de Windows, elige **Pantalla completa sin bordes** en **Sistema → Apariencia** o pulsa **F11**. La aplicación recordará tu elección.
+- En la beta de Windows, ve a **Sistema → Comentarios y apoyo** para elegir uno de los 12 problemas o describir lo ocurrido, proponer una mejora o dejar una estrella. Puedes incluir hasta cinco eventos del registro. También puedes usar el [formulario de comentarios](https://github.com/lippdev/consolemode/issues/new?template=feedback.yml).
 - Las versiones todavía no están firmadas digitalmente, así que Windows SmartScreen o un antivirus pueden avisar al descargarlas; todo el código fuente está aquí.
 - ¿Quieres ayudar a traducir? Consulta [docs/TRANSLATING.md](docs/TRANSLATING.md).
 

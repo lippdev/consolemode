@@ -4,6 +4,7 @@
 use std::time::{Duration, Instant};
 
 use futures::channel::mpsc;
+use sdl3::joystick::JoystickId;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pad { Up, Down, Left, Right, A, B, X, Y, LB, RB, Menu, View }
@@ -11,6 +12,8 @@ pub enum Pad { Up, Down, Left, Right, A, B, X, Y, LB, RB, Menu, View }
 #[derive(Clone, Debug)]
 pub enum Input {
     Press(Pad),
+    /// Held stick. Lists scroll continuously, but a tour waits for a fresh press.
+    Repeat(Pad),
     /// The session menu shortcut was held: ☰ for HOLD, or the combo picked in Sistema → Atalhos
     /// (the session menu over a game; a quick press stays the game's own).
     MenuHeld,
@@ -63,7 +66,7 @@ pub fn spawn(shared: crate::pad_shortcuts::Shared) -> mpsc::UnboundedReceiver<In
         let debug = std::env::var_os("CM2_DEBUG_INPUT").is_some();
         if debug { eprintln!("[input] SDL ready after {:?}", t_init.elapsed()); }
         // left stick works like the d-pad: a step when it passes 0.6, then repeats while held
-        let mut stick: Option<(Pad, Instant, bool)> = None;
+        let mut stick: Option<HeldStick> = None;
         // every pad's buttons and sticks, for the shortcuts, Task View and the pad as a mouse
         let mut pads = crate::pad_shortcuts::Pads::new(shared);
         let send = |i: Input| { let _ = tx.unbounded_send(i); };
@@ -96,8 +99,9 @@ pub fn spawn(shared: crate::pad_shortcuts::Shared) -> mpsc::UnboundedReceiver<In
                         }
                     }
                     Event::GamepadRemoved { which, .. } => {
+                        if stick.is_some_and(|s| s.source == which) { stick = None; }
                         pads.removed(which);
-                        open.retain(|p| p.id().ok() != Some(which));
+                        open.retain(|p| p.connected() && p.id().ok() != Some(which));
                         PADS.lock().unwrap_or_else(|e| e.into_inner()).retain(|p| p.id != which.to_string());
                         send(Input::Controller(open.last().map(friendly_name)));
                         send(Input::Battery(read_batteries(&open)));
@@ -113,7 +117,7 @@ pub fn spawn(shared: crate::pad_shortcuts::Shared) -> mpsc::UnboundedReceiver<In
                         };
                         send(Input::Press(p));
                     }
-                    Event::GamepadAxisMotion { axis, value, .. } if matches!(axis, Axis::LeftX | Axis::LeftY) => {
+                    Event::GamepadAxisMotion { which, axis, value, .. } if matches!(axis, Axis::LeftX | Axis::LeftY) => {
                         let v = value as f32 / 32767.0;
                         let dir = match (axis, v) {
                             (Axis::LeftX, v) if v > 0.6 => Some(Pad::Right), (Axis::LeftX, v) if v < -0.6 => Some(Pad::Left),
@@ -121,9 +125,14 @@ pub fn spawn(shared: crate::pad_shortcuts::Shared) -> mpsc::UnboundedReceiver<In
                             _ => None,
                         };
                         match (dir, stick) {
-                            (Some(d), Some((s, _, _))) if d == s => {}
-                            (Some(d), _) => { send(Input::Press(d)); stick = Some((d, Instant::now(), false)); }
-                            (None, Some((s, _, _))) if axis_of(s) == axis => stick = None,
+                            (Some(d), Some(s)) if s.source == which && d == s.direction => {}
+                            // SDL can queue a final axis reset before GamepadRemoved.
+                            // A disconnected pad must not advance a tour or move focus.
+                            (Some(d), _) if open.iter().any(|p| p.id().ok() == Some(which) && p.connected()) => {
+                                send(Input::Press(d));
+                                stick = Some(HeldStick::new(which, d, Instant::now()));
+                            }
+                            (None, Some(s)) if s.source == which && axis_of(s.direction) == axis => stick = None,
                             _ => {}
                         }
                     }
@@ -135,9 +144,8 @@ pub fn spawn(shared: crate::pad_shortcuts::Shared) -> mpsc::UnboundedReceiver<In
                 battery_due = Instant::now() + BATTERY_EVERY;
                 if !open.is_empty() { send(Input::Battery(read_batteries(&open))); cm_platform::hid_win::refresh_bluetooth(); }
             }
-            if let Some((d, t, repeating)) = stick {
-                let wait = if repeating { 120 } else { 380 };
-                if t.elapsed() > Duration::from_millis(wait) { send(Input::Press(d)); stick = Some((d, Instant::now(), true)); }
+            if let Some(s) = &mut stick && s.repeat_due(Instant::now()) {
+                send(Input::Repeat(s.direction));
             }
             // Every 8 ms while anything is held or moving and for a moment after any input, so
             // navigating stays immediate; every 50 ms at rest, when looking costs the most for
@@ -148,6 +156,25 @@ pub fn spawn(shared: crate::pad_shortcuts::Shared) -> mpsc::UnboundedReceiver<In
         }
     }).expect("controller thread");
     rx
+}
+
+#[derive(Clone, Copy)]
+struct HeldStick {
+    source: JoystickId,
+    direction: Pad,
+    next: Instant,
+}
+
+impl HeldStick {
+    fn new(source: JoystickId, direction: Pad, now: Instant) -> Self {
+        Self { source, direction, next: now + Duration::from_millis(380) }
+    }
+
+    fn repeat_due(&mut self, now: Instant) -> bool {
+        if now < self.next { return false; }
+        self.next = now + Duration::from_millis(120);
+        true
+    }
 }
 
 fn axis_of(p: Pad) -> sdl3::gamepad::Axis {
@@ -200,4 +227,22 @@ fn read_batteries(open: &[sdl3::gamepad::Gamepad]) -> Vec<cm_core::controller_ba
     let ids: Vec<(u16, u16)> = open.iter().map(|p| (p.vendor_id().unwrap_or(0), p.product_id().unwrap_or(0))).collect();
     let bluetooth = cm_platform::hid_win::bluetooth_cached().into_iter().filter(|b| b.vendor != 0 && ids.contains(&(b.vendor, b.product))).collect();
     cm_core::controller_battery::combine(sdl, bluetooth)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stick_repeat_waits_for_a_hold_and_never_catches_up_with_a_burst() {
+        let now = Instant::now();
+        let mut stick = HeldStick::new(JoystickId::new(1), Pad::Right, now);
+        assert!(!stick.repeat_due(now + Duration::from_millis(379)));
+        assert!(stick.repeat_due(now + Duration::from_millis(380)));
+        assert!(!stick.repeat_due(now + Duration::from_millis(499)));
+        assert!(stick.repeat_due(now + Duration::from_millis(500)));
+        let delayed = now + Duration::from_secs(2);
+        assert!(stick.repeat_due(delayed));
+        assert!(!stick.repeat_due(delayed));
+    }
 }

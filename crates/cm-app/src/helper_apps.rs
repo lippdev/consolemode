@@ -57,7 +57,7 @@ impl Console {
             Press::ReleasePage => {
                 self.sounds.play(Sound::Confirm);
                 crate::startup_log(&format!("{}: não instalado, abrindo a página de download", app.name()));
-                win::open_release_page(app);
+                self.open_web_page(app.releases_page(), cx);
             }
             Press::Open => {
                 self.sounds.play(Sound::Confirm);
@@ -71,7 +71,7 @@ impl Console {
                 }
                 if !win::open(app) {
                     crate::startup_log(&format!("{}: não abriu, abrindo a página de download", app.name()));
-                    return win::open_release_page(app);
+                    return self.open_web_page(app.releases_page(), cx);
                 }
                 if app == App::JoyChromium && self.running.is_some() { JOYCHROMIUM_OPENED.store(true, Ordering::SeqCst); }
                 if let Some(s) = screen { std::thread::spawn(move || win::ensure_on_screen(app, s)); }

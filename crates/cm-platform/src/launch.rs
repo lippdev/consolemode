@@ -10,11 +10,12 @@ use windows::{
     Win32::{
         Foundation::{CloseHandle, HANDLE, HWND, LPARAM, RECT, WAIT_TIMEOUT, WPARAM},
         Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow},
+        System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize},
         System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS},
         System::Threading::{GetProcessId, WaitForSingleObject},
         UI::{
             Input::KeyboardAndMouse::{KEYEVENTF_KEYUP, VK_F11, VK_LWIN, VK_MENU, VK_RETURN, keybd_event},
-            Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW, ShellExecuteW},
+            Shell::{SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW, ShellExecuteW},
             WindowsAndMessaging::{
                 EnumWindows, GetClassNameW, GetForegroundWindow, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible,
                 PostMessageW, SW_SHOWNORMAL, SetWindowPos, HWND_TOP, SWP_NOSIZE, SWP_NOZORDER, WM_CLOSE,
@@ -42,9 +43,48 @@ impl Win {
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const DETACHED_PROCESS: u32 = 0x0000_0008;
 
-/// Opens a URL or file the way Explorer would (steam://..., playnite://...).
+/// Synchronous launcher for the session engine. UI actions must use `open_external`.
 pub fn open(target: &str) -> bool {
     unsafe { ShellExecuteW(None, &HSTRING::from("open"), &HSTRING::from(target), PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL).0 as isize > 32 }
+}
+
+/// ShellExecute can dispatch window messages before returning. Keep that nested
+/// message loop on its own COM apartment, away from the active GPUI callback.
+pub fn open_external(target: String, complete: impl FnOnce(bool) + Send + 'static) -> std::io::Result<()> {
+    std::thread::Builder::new().name("shell-open".into()).spawn(move || {
+        let file = HSTRING::from(&target);
+        let mut info = SHELLEXECUTEINFOW {
+            cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
+            fMask: SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI,
+            lpVerb: windows::core::w!("open"),
+            lpFile: PCWSTR(file.as_ptr()),
+            nShow: SW_SHOWNORMAL.0,
+            ..Default::default()
+        };
+        let opened = unsafe {
+            if CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_err() { return complete(false); }
+            let ok = ShellExecuteExW(&mut info).is_ok();
+            CoUninitialize();
+            ok
+        };
+        complete(opened);
+    }).map(|_| ())
+}
+
+#[cfg(test)]
+#[test]
+fn shell_open_reports_failure_off_the_calling_thread() {
+    // Exercise the real Windows shell without opening a browser or touching a profile.
+    let missing = std::env::temp_dir().join(format!("cm2-missing-{}", std::process::id())).join("absent.exe");
+    assert!(!missing.exists());
+    let caller = std::thread::current().id();
+    let (tx, rx) = std::sync::mpsc::channel();
+    open_external(missing.to_string_lossy().into_owned(), move |opened| {
+        tx.send((std::thread::current().id(), opened)).unwrap();
+    }).unwrap();
+    let (worker, opened) = rx.recv_timeout(Duration::from_secs(10)).unwrap();
+    assert_ne!(worker, caller);
+    assert!(!opened);
 }
 
 pub fn start_big_picture() -> bool { open("steam://open/bigpicture") }

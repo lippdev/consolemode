@@ -7,6 +7,7 @@ Transforme seu PC Windows em um **console de jogos** com um clique: foque na TV,
 ![Windows](https://img.shields.io/badge/Windows-10%2F11-blue)
 ![Version](https://img.shields.io/github/v/release/lippdev/consolemode?label=vers%C3%A3o&color=brightgreen)
 ![Licença](https://img.shields.io/github/license/lippdev/consolemode)
+[![Apoiar o projeto no Ko-fi](assets/ko-fi-badge.svg)](https://ko-fi.com/lippdev)
 
 https://github.com/user-attachments/assets/9f244c06-76e5-4ccb-ab66-e637eae900ec
 
@@ -53,7 +54,7 @@ Os atalhos do controle são você quem escolhe: nenhum vem ligado, o tour da pri
 - **Perfis por jogo** para os jogos da Steam (resolução, HDR, limite de FPS e áudio) e a bateria do controle na tela
 - Devolve os **ícones da área de trabalho** e o **ponteiro do mouse** ao lugar, pode deixar o controle **acordar o PC** e restaura a mesa na próxima abertura se uma sessão for interrompida
 - Automação com os links `consolemode://start` / `stop` / `menu` (Stream Deck, scripts) e uma [API de controle local](docs/GUIDE.pt-BR.md#api-de-controle-local)
-- Português, inglês, espanhol, alemão, francês e russo
+- Português, inglês, espanhol, alemão, francês e russo. A beta do Windows também oferece japonês, coreano, chinês simplificado e chinês tradicional em **Sistema → Idioma**.
 
 ## Novidades da 1.7.0
 
@@ -78,10 +79,17 @@ Os atalhos do controle são você quem escolhe: nenhum vem ligado, o tour da pri
 
 Todos os detalhes nas [notas da versão](https://github.com/lippdev/consolemode/releases/tag/v1.7.0) e no [changelog](CHANGELOG.md) · [notes in English](CHANGELOG.en-US.md).
 
+## Apoie o projeto
+
+O Console Mode é gratuito. Se ficou mais fácil jogar na sua TV e você quiser me pagar um café, visite [ko-fi.com/lippdev](https://ko-fi.com/lippdev). Seu apoio ajuda a pagar as ferramentas de IA que uso para desenvolver o app.
+
+[![QR Code para apoiar o projeto no Ko-fi](assets/ko-fi-qr.svg)](https://ko-fi.com/lippdev)
+
 ## Mais
 
 - [Guia](docs/GUIDE.pt-BR.md): modos e restauração, API de controle, HDR/VRR/FPS, solução de problemas, compilar
-- **Feedback:** Sistema → Atalho, ajuda e dados → Enviar feedback no app, ou [este formulário](https://github.com/lippdev/consolemode/issues/new?template=feedback.yml). Uma ⭐ ajuda outros jogadores de sofá a encontrar o projeto.
+- Na Beta 5, escolha **Tela cheia sem bordas** em **Sistema → Aparência** ou use **F11**. O app lembra sua escolha.
+- Na beta do Windows, use **Sistema → Feedback e apoio** para escolher um dos 12 problemas ou descrever o que aconteceu, sugerir uma melhoria ou deixar uma estrela. Você pode incluir até cinco eventos do registro. Também dá para usar o [formulário de feedback](https://github.com/lippdev/consolemode/issues/new?template=feedback.yml).
 - **Traduções:** corrija um texto ou traga o seu idioma pelo [guia de tradução](docs/TRANSLATING.md) (em inglês); não precisa de Windows.
 - As versões ainda não são assinadas, então o Windows SmartScreen ou um antivírus pode avisar sobre o download; o código está todo aqui.
 

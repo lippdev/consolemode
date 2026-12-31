@@ -1,4 +1,4 @@
-; Primary updates 1.x in place. /DAlphaUpgrade preserves the separate preview installation.
+﻿; Primary updates 1.x in place. /DAlphaUpgrade preserves the separate preview installation.
 #ifndef AppVersion
   #define AppVersion "0.0.0"
 #endif
@@ -40,12 +40,13 @@ AppId={{6C1C3E8B-4F0E-4E0B-9C62-3A7E1D0C5B21}
 #endif
 AppName={#AppName}
 AppVersion={#AppVersion}
-AppVerName={#AppName} {#AppVersion}
+AppVerName=Console Mode {#StringChange(StringChange(AppVersion, ".0-beta.", " Beta "), "-beta.", " Beta ")}
 AppPublisher=lippdev
 AppPublisherURL=https://github.com/lippdev/consolemode
 AppSupportURL=https://github.com/lippdev/consolemode/issues
 AppUpdatesURL=https://github.com/lippdev/consolemode/releases
 VersionInfoVersion={#NumericVersion}
+VersionInfoProductTextVersion={#AppVersion}
 VersionInfoProductName={#AppName}
 VersionInfoDescription={#AppName} Setup
 DefaultDirName={localappdata}\Programs\{#InstallName}
@@ -81,20 +82,43 @@ Name: "es"; MessagesFile: "compiler:Languages\Spanish.isl"
 Name: "de"; MessagesFile: "compiler:Languages\German.isl"
 Name: "fr"; MessagesFile: "compiler:Languages\French.isl"
 Name: "ru"; MessagesFile: "compiler:Languages\Russian.isl"
+Name: "ja"; MessagesFile: "compiler:Languages\Japanese.isl"
+Name: "ko"; MessagesFile: "compiler:Languages\Korean.isl"
+; The Chinese catalogs are not bundled with all versions of Inno Setup 6.
+Name: "zhcn"; MessagesFile: "inno\ChineseSimplified.isl"
+Name: "zhtw"; MessagesFile: "inno\ChineseTraditional.isl"
 
 [CustomMessages]
+ptbr.LanguageCode=pt-BR
+en.LanguageCode=en-US
+es.LanguageCode=es-ES
+de.LanguageCode=de-DE
+fr.LanguageCode=fr-FR
+ru.LanguageCode=ru-RU
+ja.LanguageCode=ja-JP
+ko.LanguageCode=ko-KR
+zhcn.LanguageCode=zh-CN
+zhtw.LanguageCode=zh-TW
 ptbr.LaunchApp=Abrir o {#AppName}
 en.LaunchApp=Open {#AppName}
 es.LaunchApp=Abrir {#AppName}
 de.LaunchApp={#AppName} öffnen
 fr.LaunchApp=Ouvrir {#AppName}
 ru.LaunchApp=Открыть {#AppName}
+ja.LaunchApp={#AppName} を起動する
+ko.LaunchApp={#AppName} 실행
+zhcn.LaunchApp=启动 {#AppName}
+zhtw.LaunchApp=啟動 {#AppName}
 ptbr.RemoveHomeFirst=Escolha outra Home do modo Xbox no Windows. Na pasta de instalação, execute {#AppExe} --fse-remove e tente desinstalar novamente.
 en.RemoveHomeFirst=Select another Xbox Mode Home in Windows. Run {#AppExe} --fse-remove from the installation folder, then retry uninstalling.
 es.RemoveHomeFirst=Elige otra pantalla de inicio del modo Xbox en Windows. Ejecuta {#AppExe} --fse-remove desde la carpeta de instalación y vuelve a intentar la desinstalación.
 de.RemoveHomeFirst=Wähle in Windows eine andere Start-App für den Xbox-Modus. Führe im Installationsordner {#AppExe} --fse-remove aus und versuche die Deinstallation erneut.
 fr.RemoveHomeFirst=Choisissez un autre accueil du mode Xbox dans Windows. Lancez {#AppExe} --fse-remove depuis le dossier d’installation, puis réessayez la désinstallation.
 ru.RemoveHomeFirst=Выберите другое главное приложение режима Xbox в Windows. Запустите {#AppExe} --fse-remove из папки установки и повторите удаление.
+ja.RemoveHomeFirst=Windows の Xbox モードで別のホーム アプリを選択してください。インストール先のフォルダーで {#AppExe} --fse-remove を実行してから、もう一度アンインストールしてください。
+ko.RemoveHomeFirst=Windows의 Xbox 모드에서 다른 홈 앱을 선택하세요. 설치 폴더에서 {#AppExe} --fse-remove 명령을 실행한 다음 다시 제거해 보세요.
+zhcn.RemoveHomeFirst=请先在 Windows 的 Xbox 模式下选择其他主页应用，然后在安装文件夹中运行 {#AppExe} --fse-remove，再尝试卸载。
+zhtw.RemoveHomeFirst=請先在 Windows 的 Xbox 模式中選取其他首頁應用程式，接著在安裝資料夾執行 {#AppExe} --fse-remove，再試著解除安裝。
 
 [Files]
 Source: "{#SourceDir}\ConsoleMode2.exe"; DestName: "{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
@@ -118,6 +142,8 @@ Root: HKCU; Subkey: "Software\Classes\consolemode\DefaultIcon"; ValueType: strin
 Root: HKCU; Subkey: "Software\Classes\consolemode\shell\open\command"; ValueType: string; ValueData: """{app}\{#AppExe}"" ""%1"""
 #endif
 [Registry]
+; Only interactive setup represents an explicit choice. Never change an existing profile.
+Root: HKCU; Subkey: "Software\ConsoleMode2"; ValueType: string; ValueName: "{#RunName}Language"; ValueData: "{cm:LanguageCode}"; Flags: uninsdeletekeyifempty uninsdeletevalue; Check: not WizardSilent
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "{#RunName}"; Flags: uninsdeletevalue
 
 [Icons]
