@@ -4,11 +4,12 @@ English · [Português (Brasil)](README.pt-BR.md) · [Español](README.es-ES.md)
 
 **Play on your TV. Get your desktop back when you quit.** Console Mode switches displays and audio, opens your launcher and restores your setup when you finish.
 
-[**↓ Stable 1.7.1**](https://github.com/lippdev/consolemode/releases/tag/v1.7.1)　·　[**Try Beta 4**](https://github.com/lippdev/consolemode/releases/tag/v2.0.0-beta.4)　·　[Official website](https://filipemoreira.dev/console-mode)
+[**↓ Stable 1.7.1**](https://github.com/lippdev/consolemode/releases/tag/v1.7.1)　·　[**Try Beta 5**](https://github.com/lippdev/consolemode/releases/tag/v2.0.0-beta.5)　·　[Official website](https://filipemoreira.dev/console-mode)
 
 ![Windows 10 / 11](https://img.shields.io/badge/Windows-10%20%2F%2011-263745?style=flat-square)
 [![GitHub Stars](https://img.shields.io/github/stars/lippdev/consolemode?style=flat-square&color=62efbb&label=Stars)](https://github.com/lippdev/consolemode/stargazers)
 [![AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-263745?style=flat-square)](LICENSE)
+[![Support the project on Ko-fi](assets/ko-fi-badge.svg)](https://ko-fi.com/lippdev)
 
 [![Console Mode 2.0 · Watch the demo](assets/console-mode-2-preview.webp)](assets/console-mode-2.mp4?raw=true)
 
@@ -16,9 +17,11 @@ English · [Português (Brasil)](README.pt-BR.md) · [Español](README.es-ES.md)
 
 ## What's new in the Windows beta
 
+Beta 5 adds **borderless fullscreen**. Press **F11** or choose **System → Appearance → Window and theme → Display mode**. Console Mode remembers your choice. The update also adds Japanese, Korean, Simplified Chinese and Traditional Chinese, guided tours and an in-app feedback form.
+
 Pin recent Steam games to Home, switch windows with the D-pad and choose your TV’s HDMI audio output even while the display is disabled in Windows.
 
-> The main installer replaces 1.7.1. If you already use an alpha or beta, update from the app to keep your installation and settings.
+> The main installer **replaces 1.7.1**. If you use the main 2.0 beta, update from **System → Updates**. If you installed a separate preview alongside 1.7.1, keep it to retain both versions.
 
 ### Idle memory
 
@@ -121,6 +124,12 @@ All the details in the [release notes](https://github.com/lippdev/consolemode/re
 - The releases are not code-signed yet, so Windows SmartScreen or an antivirus may warn about the download; the source is all here.
 
 [GNU Affero General Public License v3.0 only](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Code signing policy](docs/CODE_SIGNING.md)
+
+## Support the project
+
+Console Mode is free. If it’s made gaming on your TV easier and you’d like to buy me a coffee, visit [ko-fi.com/lippdev](https://ko-fi.com/lippdev). Your support helps cover the AI tools I use to develop the app.
+
+[![Scan to support the project on Ko-fi](assets/ko-fi-qr.svg)](https://ko-fi.com/lippdev)
 
 ## Star history
 
